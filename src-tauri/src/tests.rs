@@ -1,0 +1,1298 @@
+//! Behavioural tests for the command layer, run against an in-memory
+//! database that goes through the same migrations as the real one.
+
+use crate::commands::content::{
+    create_content_batch_inner, get_content, insert_content, next_number, query_content,
+    update_content_inner,
+};
+use crate::commands::phases::{
+    create_phase_inner, get_phase, list_phases_inner, update_phase_inner,
+};
+use crate::commands::demo::{clear_all_inner, seed_demo_inner};
+use crate::commands::schedule::generate_schedule_inner;
+use crate::commands::series::{
+    add_title_ideas_inner, create_series_inner, next_series_number_inner, release_ideas_for,
+};
+use crate::db::test_conn;
+use crate::models::{
+    BulkContentItem, ContentFilter, ContentInput, GenerateRequest, PhaseDayOverrideInput,
+    PhaseInput, PhaseSlotInput, SeriesInput,
+};
+
+fn phase_input(name: &str, start: &str, end: &str) -> PhaseInput {
+    PhaseInput {
+        name: name.into(),
+        description: String::new(),
+        start_date: start.into(),
+        end_date: end.into(),
+        shorts_per_day: 3,
+        videos_per_day: 0,
+        color: "#6366f1".into(),
+        notes: String::new(),
+        slots: vec![],
+        overrides: vec![],
+    }
+}
+
+fn slot(content_type: &str, time: &str, days_mask: i64) -> PhaseSlotInput {
+    PhaseSlotInput {
+        content_type: content_type.into(),
+        slot_time: time.into(),
+        days_mask,
+        series_id: None,
+    }
+}
+
+fn generate_request(phase_id: i64) -> GenerateRequest {
+    GenerateRequest {
+        phase_id,
+        from_date: None,
+        to_date: None,
+        skip_existing: true,
+        playlist_id: None,
+        status: "pending".into(),
+        title_prefix: String::new(),
+        dry_run: false,
+    }
+}
+
+// ------------------------------------------------------------- phases
+
+#[test]
+fn creates_a_phase_and_derives_its_totals() {
+    let mut conn = test_conn().unwrap();
+    let id = create_phase_inner(&mut conn, &phase_input("Phase 01", "2026-08-03", "2026-08-18"))
+        .expect("phase creation should succeed");
+
+    let phase = get_phase(&conn, id).unwrap();
+    assert_eq!(phase.name, "Phase 01");
+    assert_eq!(phase.duration_days, 16);
+    assert_eq!(phase.planned_shorts, 48);
+    assert_eq!(phase.planned_videos, 0);
+    assert_eq!(phase.planned_total, 48);
+    assert_eq!(phase.content_total, 0);
+    assert_eq!(phase.progress_percent, 0.0);
+}
+
+#[test]
+fn creates_a_phase_with_upload_slots() {
+    let mut conn = test_conn().unwrap();
+    let mut input = phase_input("Phase 01", "2026-08-03", "2026-08-09");
+    input.slots = vec![
+        slot("short", "13:00", 127),
+        slot("short", "18:00", 127),
+        slot("short", "22:00", 127),
+    ];
+    let id = create_phase_inner(&mut conn, &input).unwrap();
+
+    let phase = get_phase(&conn, id).unwrap();
+    assert_eq!(phase.slots.len(), 3);
+    // Slots win over shorts_per_day: 7 days x 3 slots.
+    assert_eq!(phase.planned_shorts, 21);
+}
+
+#[test]
+fn weekday_masks_limit_planned_counts() {
+    let mut conn = test_conn().unwrap();
+    let mut input = phase_input("Weekdays only", "2026-08-03", "2026-08-16"); // Mon..Sun x2
+    input.shorts_per_day = 0;
+    input.slots = vec![slot("short", "10:00", 0b0011111)]; // Mon-Fri
+    let id = create_phase_inner(&mut conn, &input).unwrap();
+    assert_eq!(get_phase(&conn, id).unwrap().planned_shorts, 10);
+}
+
+#[test]
+fn rejects_an_inverted_date_range() {
+    let mut conn = test_conn().unwrap();
+    let err = create_phase_inner(&mut conn, &phase_input("Bad", "2026-08-18", "2026-08-03"))
+        .unwrap_err();
+    assert!(err.to_string().contains("end date"), "got: {err}");
+}
+
+#[test]
+fn rejects_a_blank_phase_name() {
+    let mut conn = test_conn().unwrap();
+    let err =
+        create_phase_inner(&mut conn, &phase_input("   ", "2026-08-03", "2026-08-18")).unwrap_err();
+    assert!(err.to_string().contains("name"), "got: {err}");
+}
+
+#[test]
+fn updating_a_phase_replaces_its_slots() {
+    let mut conn = test_conn().unwrap();
+    let mut input = phase_input("Phase 01", "2026-08-03", "2026-08-18");
+    input.slots = vec![slot("short", "13:00", 127)];
+    let id = create_phase_inner(&mut conn, &input).unwrap();
+
+    input.slots = vec![
+        slot("short", "10:00", 127),
+        slot("video", "20:00", 1),
+    ];
+    update_phase_inner(&mut conn, id, &input).unwrap();
+
+    let phase = get_phase(&conn, id).unwrap();
+    assert_eq!(phase.slots.len(), 2);
+    assert_eq!(phase.slots.iter().filter(|s| s.content_type == "video").count(), 1);
+}
+
+#[test]
+fn listing_hides_archived_phases_by_default() {
+    let mut conn = test_conn().unwrap();
+    let id = create_phase_inner(&mut conn, &phase_input("A", "2026-08-03", "2026-08-18")).unwrap();
+    create_phase_inner(&mut conn, &phase_input("B", "2026-08-19", "2026-09-02")).unwrap();
+    conn.execute("UPDATE phases SET archived = 1 WHERE id = ?1", [id]).unwrap();
+
+    assert_eq!(list_phases_inner(&conn, false).unwrap().len(), 1);
+    assert_eq!(list_phases_inner(&conn, true).unwrap().len(), 2);
+}
+
+// ---------------------------------------------------------- templates
+
+fn insert_template_row(conn: &rusqlite::Connection, name: &str, kind: &str, body: &str) -> i64 {
+    crate::commands::templates::insert_template(
+        conn,
+        &crate::models::TemplateInput {
+            name: name.into(),
+            kind: kind.into(),
+            body: body.into(),
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_template_is_just_a_name_a_kind_and_a_body() {
+    let conn = test_conn().unwrap();
+    insert_template_row(&conn, "Barricade description", "description", "Episode {number}.");
+    insert_template_row(&conn, "Gaming tags", "tags", "gaming, shorts");
+
+    let kinds: Vec<String> = conn
+        .prepare("SELECT kind FROM templates ORDER BY kind")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(kinds, ["description", "tags"]);
+}
+
+/// Titles belong to a series' own bank, so the templates table refuses them.
+#[test]
+fn rejects_a_template_kind_outside_description_and_tags() {
+    let conn = test_conn().unwrap();
+    for kind in ["title", "content"] {
+        let err = crate::commands::templates::insert_template(
+            &conn,
+            &crate::models::TemplateInput {
+                name: "Nope".into(),
+                kind: kind.into(),
+                body: String::new(),
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("template kind"), "{kind}: {err}");
+    }
+}
+
+#[test]
+fn rejects_a_blank_template_name() {
+    let conn = test_conn().unwrap();
+    let err = crate::commands::templates::insert_template(
+        &conn,
+        &crate::models::TemplateInput {
+            name: "   ".into(),
+            kind: "title".into(),
+            body: String::new(),
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("name"), "got: {err}");
+}
+
+// ------------------------------------------------------------ content
+
+#[test]
+fn numbers_each_content_type_independently() {
+    let conn = test_conn().unwrap();
+    assert_eq!(next_number(&conn, "short").unwrap(), 1);
+
+    for _ in 0..3 {
+        insert_content(
+            &conn,
+            &ContentInput { content_type: Some("short".into()), ..Default::default() },
+        )
+        .unwrap();
+    }
+    insert_content(
+        &conn,
+        &ContentInput { content_type: Some("video".into()), ..Default::default() },
+    )
+    .unwrap();
+
+    assert_eq!(next_number(&conn, "short").unwrap(), 4);
+    assert_eq!(next_number(&conn, "video").unwrap(), 2);
+}
+
+#[test]
+fn rejects_a_duplicate_content_number() {
+    let conn = test_conn().unwrap();
+    let base = ContentInput {
+        content_type: Some("short".into()),
+        content_number: Some(7),
+        ..Default::default()
+    };
+    insert_content(&conn, &base).unwrap();
+    let err = insert_content(&conn, &base).unwrap_err();
+    assert!(err.to_string().contains("already exists"), "got: {err}");
+}
+
+/// Templates are a reference bank now: creating content never reaches into
+/// them, so blank fields stay blank until you paste something in.
+#[test]
+fn creating_content_leaves_blank_fields_blank() {
+    let conn = test_conn().unwrap();
+    insert_template_row(&conn, "Gaming tags", "tags", "shorts, viral");
+    insert_template_row(&conn, "Gaming description", "description", "Episode {number}.");
+    let id = insert_content(
+        &conn,
+        &ContentInput {
+            content_type: Some("short".into()),
+            title: Some("My title".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let item = get_content(&conn, id).unwrap();
+    assert_eq!(item.description, "");
+    assert_eq!(item.tags, "");
+}
+
+/// The "Done" button on the home page sends nothing but a status. This also
+/// guards the UPDATE statement's column list against schema drift — it once
+/// still wrote the `series` column that migration v2 dropped, which failed
+/// every edit, not just this one.
+#[test]
+fn a_status_only_patch_leaves_every_other_field_alone() {
+    let conn = test_conn().unwrap();
+    let series_id = make_series(&conn, "Barricade");
+    let id = insert_content(
+        &conn,
+        &ContentInput {
+            content_type: Some("short".into()),
+            title: Some("Keep me".into()),
+            tags: Some("gaming".into()),
+            planned_date: Some(Some("2026-08-03".into())),
+            series_id: Some(Some(series_id)),
+            status: Some("ready".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let updated = update_content_inner(
+        &conn,
+        id,
+        &ContentInput { status: Some("scheduled".into()), ..Default::default() },
+    )
+    .unwrap();
+
+    assert_eq!(updated.status, "scheduled");
+    assert_eq!(updated.title, "Keep me");
+    assert_eq!(updated.tags, "gaming");
+    assert_eq!(updated.planned_date.as_deref(), Some("2026-08-03"));
+    assert_eq!(updated.series_id, Some(series_id));
+    // Reaching a done status stamps the upload time once.
+    assert!(updated.uploaded_at.is_some(), "uploaded_at should be stamped");
+}
+
+#[test]
+fn normalises_and_deduplicates_tags() {
+    let conn = test_conn().unwrap();
+    let id = insert_content(
+        &conn,
+        &ContentInput {
+            content_type: Some("short".into()),
+            tags: Some("  gaming , Gaming,shorts ,, gaming".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(get_content(&conn, id).unwrap().tags, "gaming, shorts");
+}
+
+#[test]
+fn filters_content_by_status_type_and_date() {
+    let conn = test_conn().unwrap();
+    insert_content(
+        &conn,
+        &ContentInput {
+            content_type: Some("short".into()),
+            status: Some("ready".into()),
+            planned_date: Some(Some("2026-08-05".into())),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    insert_content(
+        &conn,
+        &ContentInput {
+            content_type: Some("video".into()),
+            status: Some("pending".into()),
+            planned_date: Some(Some("2026-08-20".into())),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let by_type = query_content(
+        &conn,
+        &ContentFilter { content_type: Some("short".into()), ..Default::default() },
+    )
+    .unwrap();
+    assert_eq!(by_type.total, 1);
+
+    let by_status = query_content(
+        &conn,
+        &ContentFilter { statuses: Some(vec!["ready".into()]), ..Default::default() },
+    )
+    .unwrap();
+    assert_eq!(by_status.total, 1);
+
+    let by_date = query_content(
+        &conn,
+        &ContentFilter {
+            date_from: Some("2026-08-10".into()),
+            date_to: Some("2026-08-31".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(by_date.total, 1);
+    assert_eq!(by_date.items[0].content_type, "video");
+}
+
+#[test]
+fn searches_across_title_tags_and_number() {
+    let conn = test_conn().unwrap();
+    insert_content(
+        &conn,
+        &ContentInput {
+            content_type: Some("short".into()),
+            title: Some("Wait For the Ending...".into()),
+            tags: Some("barricade, gaming".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    for term in ["Ending", "barricade", "1"] {
+        let found = query_content(
+            &conn,
+            &ContentFilter { search: Some(term.into()), ..Default::default() },
+        )
+        .unwrap();
+        assert_eq!(found.total, 1, "search term {term:?} found nothing");
+    }
+}
+
+// ------------------------------------------------- bulk create (phases)
+
+fn bulk_item(series_id: Option<i64>, date: &str, time: &str, title: &str) -> BulkContentItem {
+    BulkContentItem {
+        content_type: "short".into(),
+        phase_id: None,
+        planned_date: Some(date.into()),
+        planned_time: Some(time.into()),
+        title: title.into(),
+        description: "Shared description".into(),
+        tags: "gaming, shorts".into(),
+        status: "ready".into(),
+        series_id,
+        playlist_id: None,
+        title_idea_id: None,
+    }
+}
+
+/// Filling a phase's slots in one pass numbers each item exactly as creating
+/// them one at a time would, and each row keeps its own series and status.
+#[test]
+fn a_batch_numbers_and_places_every_item_it_creates() {
+    let mut conn = test_conn().unwrap();
+    let puzzle = create_series_inner(
+        &conn,
+        &SeriesInput {
+            name: "Puzzle Quest".into(),
+            number_label: String::new(),
+            description: String::new(),
+            color: "#000".into(),
+        },
+    )
+    .unwrap();
+    let arcade = create_series_inner(
+        &conn,
+        &SeriesInput {
+            name: "Arcade Rush".into(),
+            number_label: String::new(),
+            description: String::new(),
+            color: "#000".into(),
+        },
+    )
+    .unwrap();
+
+    let phase_id =
+        create_phase_inner(&mut conn, &phase_input("Phase 01", "2026-08-03", "2026-08-04")).unwrap();
+
+    let mut items = vec![
+        bulk_item(Some(puzzle), "2026-08-03", "13:00", "First one"),
+        bulk_item(Some(puzzle), "2026-08-03", "18:00", "Second one"),
+        bulk_item(Some(arcade), "2026-08-04", "13:00", "Arcade one"),
+    ];
+    items[2].status = "pending".into();
+    for item in &mut items {
+        item.phase_id = Some(phase_id);
+    }
+
+    assert_eq!(create_content_batch_inner(&mut conn, &items).unwrap(), 3);
+
+    let created = query_content(&conn, &ContentFilter::default()).unwrap().items;
+    assert_eq!(created.len(), 3);
+    // Each type numbers itself contiguously across the whole batch.
+    let mut numbers: Vec<i64> = created.iter().map(|c| c.content_number).collect();
+    numbers.sort();
+    assert_eq!(numbers, vec![1, 2, 3]);
+
+    // Series numbering restarts per series, and the rows keep their own status.
+    let puzzle_items: Vec<_> = created.iter().filter(|c| c.series_id == Some(puzzle)).collect();
+    assert_eq!(puzzle_items.len(), 2);
+    let mut puzzle_numbers: Vec<i64> =
+        puzzle_items.iter().filter_map(|c| c.series_number).collect();
+    puzzle_numbers.sort();
+    assert_eq!(puzzle_numbers, vec![1, 2]);
+
+    let arcade_item = created.iter().find(|c| c.series_id == Some(arcade)).unwrap();
+    assert_eq!(arcade_item.series_number, Some(1));
+    assert_eq!(arcade_item.status, "pending");
+    assert!(created.iter().all(|c| c.phase_id == Some(phase_id)));
+    assert!(created.iter().all(|c| c.tags == "gaming, shorts"));
+
+    // Position within the phase is counted in date order, not stored.
+    let first = created
+        .iter()
+        .find(|c| c.planned_date.as_deref() == Some("2026-08-03") && c.planned_time.as_deref() == Some("13:00"))
+        .unwrap();
+    assert_eq!(first.phase_number, Some(1));
+}
+
+/// A row left blank still gets a name, and a row that claims a title idea
+/// spends it — the same rules a single create follows.
+#[test]
+fn a_batch_names_blank_rows_and_spends_the_titles_it_claims() {
+    let mut conn = test_conn().unwrap();
+    let series = create_series_inner(
+        &conn,
+        &SeriesInput {
+            name: "Maze Masters".into(),
+            number_label: String::new(),
+            description: String::new(),
+            color: "#000".into(),
+        },
+    )
+    .unwrap();
+    add_title_ideas_inner(&conn, Some(series), &["Left Or Right?".to_string()]).unwrap();
+    let idea_id: i64 = conn
+        .query_row("SELECT id FROM title_ideas LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+
+    let mut claimed = bulk_item(Some(series), "2026-08-03", "13:00", "");
+    claimed.title_idea_id = Some(idea_id);
+    let blank_with_series = bulk_item(Some(series), "2026-08-03", "18:00", "");
+    let blank_without = bulk_item(None, "2026-08-03", "22:00", "");
+
+    create_content_batch_inner(&mut conn, &[claimed, blank_with_series, blank_without]).unwrap();
+
+    let items = query_content(&conn, &ContentFilter::default()).unwrap().items;
+    let titles: Vec<&str> = items.iter().map(|c| c.title.as_str()).collect();
+    assert!(titles.contains(&"Left Or Right?"));
+    assert!(titles.iter().any(|t| t.starts_with("Maze Masters #")));
+    assert!(titles.iter().any(|t| t.starts_with("Short #")));
+
+    // The claimed idea is spent and points at the item that took it.
+    let used: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM title_ideas WHERE used_at IS NOT NULL AND used_by_content_id IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(used, 1);
+}
+
+// ------------------------------------------------------ phase statuses
+
+/// A phase never carries a status of its own: today's date decides, whatever
+/// the stored column happens to say.
+#[test]
+fn phase_status_follows_the_dates_not_the_stored_column() {
+    let mut conn = test_conn().unwrap();
+    let today = crate::util::today();
+    let day = |offset: i64| crate::util::fmt_date(today + chrono::Duration::days(offset));
+
+    let past = create_phase_inner(&mut conn, &phase_input("Past", &day(-20), &day(-10))).unwrap();
+    let now = create_phase_inner(&mut conn, &phase_input("Now", &day(-2), &day(5))).unwrap();
+    let ahead = create_phase_inner(&mut conn, &phase_input("Ahead", &day(10), &day(20))).unwrap();
+
+    assert_eq!(get_phase(&conn, past).unwrap().status, "completed");
+    assert_eq!(get_phase(&conn, now).unwrap().status, "active");
+    assert_eq!(get_phase(&conn, ahead).unwrap().status, "upcoming");
+
+    // Even a row edited behind the app's back reports what its dates say.
+    conn.execute("UPDATE phases SET status = 'paused'", []).unwrap();
+    assert_eq!(get_phase(&conn, now).unwrap().status, "active");
+    assert_eq!(
+        list_phases_inner(&conn, true)
+            .unwrap()
+            .iter()
+            .filter(|p| p.status == "active")
+            .count(),
+        1
+    );
+}
+
+// --------------------------------------------------------- demo data
+
+/// A generator rather than a test: writes `samples/clipflow-demo-backup.db`
+/// so the restore flow can be tried without inventing data by hand. It lives
+/// outside `public/` so it is never bundled into a build, and is `#[ignore]`d
+/// so ordinary test runs never touch the working tree.
+///
+///     cargo test --lib -- --ignored generate_demo_backup
+#[test]
+#[ignore]
+fn generate_demo_backup() {
+    let out = std::path::Path::new("../samples/clipflow-demo-backup.db");
+    let scratch = std::path::Path::new("target/demo-seed.db");
+    for path in [out, scratch] {
+        let _ = std::fs::remove_file(path);
+        for suffix in ["-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.to_string_lossy()));
+        }
+    }
+
+    let db = crate::db::Db::closed().expect("database handle");
+    db.attach("scratch", scratch).expect("open scratch database");
+    let summary = {
+        let mut guard = db.conn.lock().unwrap();
+        let summary = seed_demo_inner(&mut guard, true).expect("seed demo data");
+        // VACUUM INTO gives a single tidy file, exactly like a real backup.
+        guard
+            .execute("VACUUM INTO ?1", [out.to_string_lossy().to_string()])
+            .expect("write backup");
+        summary
+    };
+    drop(db);
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", scratch.to_string_lossy()));
+    }
+
+    assert!(out.exists(), "backup file was not written");
+    println!(
+        "wrote {} — {} content items, {} phases, {} series, {} playlists",
+        out.display(),
+        summary.content,
+        summary.phases,
+        summary.series,
+        summary.playlists
+    );
+}
+
+#[test]
+fn the_demo_dataset_is_coherent() {
+    let mut conn = test_conn().unwrap();
+    let summary = seed_demo_inner(&mut conn, true).unwrap();
+
+    assert_eq!(summary.playlists, 4);
+    assert_eq!(summary.series, 3);
+    assert_eq!(summary.phases, 4);
+    assert!(summary.content > 100, "expected a full schedule, got {}", summary.content);
+    assert!(summary.title_ideas > 25);
+
+    // Statuses are derived from the dates, so exactly one phase holds today
+    // and the one still ahead is left empty for Generate to fill.
+    let phases = list_phases_inner(&conn, true).unwrap();
+    let active: Vec<_> = phases.iter().filter(|p| p.status == "active").collect();
+    assert_eq!(active.len(), 1);
+    assert!(active[0].content_total > 0);
+    assert!(active[0].progress_percent > 0.0);
+
+    let upcoming: Vec<_> = phases.iter().filter(|p| p.status == "upcoming").collect();
+    assert_eq!(upcoming.len(), 1);
+    assert_eq!(upcoming[0].content_total, 0);
+    assert!(upcoming[0].planned_total > 0);
+    assert_eq!(phases.iter().filter(|p| p.status == "completed").count(), 2);
+
+    // Today has something to show, and the past is published.
+    let today = crate::util::today_str();
+    let todays = query_content(
+        &conn,
+        &ContentFilter {
+            date_from: Some(today.clone()),
+            date_to: Some(today.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(todays.total > 0, "Today view would be empty");
+
+    let published = query_content(
+        &conn,
+        &ContentFilter { statuses: Some(vec!["published".into()]), ..Default::default() },
+    )
+    .unwrap();
+    assert!(published.total > 0);
+
+    // Every status is represented, and something is archived by hand — the
+    // Content tab's default view and its "Show archived" box both have
+    // something to say.
+    for status in crate::commands::ALL_STATUSES {
+        let found = query_content(
+            &conn,
+            &ContentFilter {
+                statuses: Some(vec![status.into()]),
+                include_archived: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(found.total > 0, "no demo content is {status}");
+    }
+    let archived = query_content(
+        &conn,
+        &ContentFilter { only_archived: true, ..Default::default() },
+    )
+    .unwrap();
+    assert!(archived.total > 0, "nothing is archived by hand");
+
+    // Every series keeps free titles, so the bank picker is never empty.
+    for series in crate::commands::series::list_series_inner(&conn, true).unwrap() {
+        assert!(
+            series.ideas_unused > 0,
+            "{} has no free titles left",
+            series.name
+        );
+    }
+
+    // Series items carry their own numbering and labels.
+    let all = query_content(&conn, &ContentFilter { limit: Some(5000), ..Default::default() })
+        .unwrap()
+        .items;
+    let with_series: Vec<_> = all.iter().filter(|c| c.series_id.is_some()).collect();
+    assert!(with_series.len() > 40);
+    assert!(with_series.iter().all(|c| c.series_number.is_some()));
+    assert!(with_series
+        .iter()
+        .any(|c| c.series_label.as_deref() == Some("Puzzle Quest #001")));
+
+    // Seeding again from scratch must not double up.
+    let second = seed_demo_inner(&mut conn, true).unwrap();
+    assert_eq!(second.playlists, 4);
+    assert_eq!(second.series, 3);
+}
+
+/// A fresh install ships no templates at all — the bank starts empty and
+/// stays that way until you write one.
+#[test]
+fn a_fresh_database_has_an_empty_template_bank() {
+    let conn = test_conn().unwrap();
+    let n: i64 = conn
+        .query_row("SELECT COUNT(*) FROM templates", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn clearing_removes_every_user_row_but_keeps_settings() {
+    let mut conn = test_conn().unwrap();
+    seed_demo_inner(&mut conn, true).unwrap();
+    clear_all_inner(&conn).unwrap();
+
+    for table in ["content", "phases", "series", "playlists", "title_ideas"] {
+        let n: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0, "{table} should be empty");
+    }
+    let settings: i64 = conn
+        .query_row("SELECT COUNT(*) FROM settings", [], |r| r.get(0))
+        .unwrap();
+    assert!(settings > 0, "settings should survive a clear");
+}
+
+// ------------------------------------------------- series & title bank
+
+fn make_series(conn: &rusqlite::Connection, name: &str) -> i64 {
+    create_series_inner(
+        conn,
+        &SeriesInput {
+            name: name.into(),
+            number_label: name.into(),
+            description: String::new(),
+            color: "#8b5cf6".into(),
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn each_series_numbers_its_own_items() {
+    let conn = test_conn().unwrap();
+    let barricade = make_series(&conn, "Barricade");
+    let maze = make_series(&conn, "Color Maze");
+
+    for _ in 0..3 {
+        insert_content(
+            &conn,
+            &ContentInput {
+                content_type: Some("short".into()),
+                series_id: Some(Some(barricade)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let maze_id = insert_content(
+        &conn,
+        &ContentInput {
+            content_type: Some("short".into()),
+            series_id: Some(Some(maze)),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(next_series_number_inner(&conn, barricade).unwrap(), 4);
+    assert_eq!(next_series_number_inner(&conn, maze).unwrap(), 2);
+    // Both series start at 1 even though the global short counter is at 5.
+    assert_eq!(get_content(&conn, maze_id).unwrap().series_number, Some(1));
+    assert_eq!(next_number(&conn, "short").unwrap(), 5);
+}
+
+#[test]
+fn builds_the_series_label_used_in_descriptions() {
+    let conn = test_conn().unwrap();
+    let id = make_series(&conn, "Barricade");
+    let content = insert_content(
+        &conn,
+        &ContentInput {
+            content_type: Some("short".into()),
+            series_id: Some(Some(id)),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        get_content(&conn, content).unwrap().series_label.as_deref(),
+        Some("Barricade #001")
+    );
+}
+
+#[test]
+fn rejects_a_duplicate_series_name() {
+    let conn = test_conn().unwrap();
+    make_series(&conn, "Barricade");
+    let err = create_series_inner(
+        &conn,
+        &SeriesInput {
+            name: "barricade".into(),
+            number_label: String::new(),
+            description: String::new(),
+            color: "#8b5cf6".into(),
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("already exists"), "got: {err}");
+}
+
+#[test]
+fn adding_title_ideas_skips_duplicates_and_blanks() {
+    let conn = test_conn().unwrap();
+    let id = make_series(&conn, "Barricade");
+    let added = add_title_ideas_inner(
+        &conn,
+        Some(id),
+        &[
+            "Wait For The Last Move...".into(),
+            "  ".into(),
+            "wait for the last move...".into(),
+            "Don't Blink".into(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(added, 2);
+}
+
+#[test]
+fn taking_an_idea_marks_it_used_and_deleting_frees_it() {
+    let conn = test_conn().unwrap();
+    let series_id = make_series(&conn, "Barricade");
+    add_title_ideas_inner(&conn, Some(series_id), &["One Move Changes Everything".into()])
+        .unwrap();
+    let idea_id: i64 = conn
+        .query_row("SELECT id FROM title_ideas LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+
+    let content_id = insert_content(
+        &conn,
+        &ContentInput {
+            content_type: Some("short".into()),
+            series_id: Some(Some(series_id)),
+            title_idea_id: Some(idea_id),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let item = get_content(&conn, content_id).unwrap();
+    assert_eq!(item.title, "One Move Changes Everything");
+    let used: Option<String> = conn
+        .query_row("SELECT used_at FROM title_ideas WHERE id = ?1", [idea_id], |r| r.get(0))
+        .unwrap();
+    assert!(used.is_some(), "idea should be marked used");
+
+    release_ideas_for(&conn, &[content_id]).unwrap();
+    let used_after: Option<String> = conn
+        .query_row("SELECT used_at FROM title_ideas WHERE id = ?1", [idea_id], |r| r.get(0))
+        .unwrap();
+    assert!(used_after.is_none(), "idea should be back in the bank");
+}
+
+// ----------------------------------------------------------- schedule
+
+#[test]
+fn generates_one_entry_per_slot_per_day() {
+    let mut conn = test_conn().unwrap();
+    let mut input = phase_input("Phase 01", "2026-08-03", "2026-08-05"); // 3 days
+    input.shorts_per_day = 0;
+    input.slots = vec![
+        slot("short", "13:00", 127),
+        slot("short", "18:00", 127),
+        slot("short", "22:00", 127),
+    ];
+    let id = create_phase_inner(&mut conn, &input).unwrap();
+
+    let result = generate_schedule_inner(&mut conn, &generate_request(id)).unwrap();
+    assert_eq!(result.created, 9);
+
+    let all = query_content(&conn, &ContentFilter::default()).unwrap();
+    assert_eq!(all.total, 9);
+    assert_eq!(all.items[0].planned_date.as_deref(), Some("2026-08-03"));
+    assert_eq!(all.items[0].planned_time.as_deref(), Some("13:00"));
+    // Numbers are contiguous.
+    let mut numbers: Vec<i64> = all.items.iter().map(|c| c.content_number).collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, (1..=9).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_dry_run_writes_nothing() {
+    let mut conn = test_conn().unwrap();
+    let id = create_phase_inner(&mut conn, &phase_input("P", "2026-08-03", "2026-08-04")).unwrap();
+
+    let mut request = generate_request(id);
+    request.dry_run = true;
+    let result = generate_schedule_inner(&mut conn, &request).unwrap();
+
+    assert_eq!(result.created, 6);
+    assert_eq!(result.items.len(), 6);
+    assert_eq!(query_content(&conn, &ContentFilter::default()).unwrap().total, 0);
+}
+
+#[test]
+fn regenerating_skips_days_that_already_have_content() {
+    let mut conn = test_conn().unwrap();
+    let mut input = phase_input("P", "2026-08-03", "2026-08-04");
+    input.shorts_per_day = 2;
+    let id = create_phase_inner(&mut conn, &input).unwrap();
+
+    let first = generate_schedule_inner(&mut conn, &generate_request(id)).unwrap();
+    assert_eq!(first.created, 4);
+
+    let second = generate_schedule_inner(&mut conn, &generate_request(id)).unwrap();
+    assert_eq!(second.created, 0);
+    assert_eq!(second.skipped, 4);
+    assert_eq!(query_content(&conn, &ContentFilter::default()).unwrap().total, 4);
+}
+
+#[test]
+fn a_narrower_window_only_generates_inside_the_phase() {
+    let mut conn = test_conn().unwrap();
+    let mut input = phase_input("P", "2026-08-03", "2026-08-31");
+    input.shorts_per_day = 1;
+    let id = create_phase_inner(&mut conn, &input).unwrap();
+
+    let mut request = generate_request(id);
+    request.from_date = Some("2026-07-01".into()); // clamped to the phase start
+    request.to_date = Some("2026-08-05".into());
+    let result = generate_schedule_inner(&mut conn, &request).unwrap();
+
+    assert_eq!(result.created, 3); // Aug 3, 4, 5
+}
+
+#[test]
+fn a_window_outside_the_phase_is_an_error() {
+    let mut conn = test_conn().unwrap();
+    let id = create_phase_inner(&mut conn, &phase_input("P", "2026-08-03", "2026-08-18")).unwrap();
+
+    let mut request = generate_request(id);
+    request.from_date = Some("2026-09-01".into());
+    request.to_date = Some("2026-09-10".into());
+    assert!(generate_schedule_inner(&mut conn, &request).is_err());
+}
+
+#[test]
+fn generation_follows_the_series_in_each_upload_slot() {
+    let mut conn = test_conn().unwrap();
+    let barricade = make_series(&conn, "Barricade");
+    let maze = make_series(&conn, "Color Maze");
+
+    // Mirrors a Phase 02 style grid: 1PM + 6PM Color Maze, 10PM Barricade.
+    let mut input = phase_input("Phase 02", "2026-08-19", "2026-08-20");
+    input.shorts_per_day = 0;
+    input.slots = vec![
+        PhaseSlotInput { series_id: Some(maze), ..slot("short", "13:00", 127) },
+        PhaseSlotInput { series_id: Some(maze), ..slot("short", "18:00", 127) },
+        PhaseSlotInput { series_id: Some(barricade), ..slot("short", "22:00", 127) },
+    ];
+    let phase_id = create_phase_inner(&mut conn, &input).unwrap();
+
+    let result = generate_schedule_inner(&mut conn, &generate_request(phase_id)).unwrap();
+    assert_eq!(result.created, 6);
+
+    let all = query_content(&conn, &ContentFilter::default()).unwrap().items;
+    let maze_items: Vec<_> = all.iter().filter(|c| c.series_id == Some(maze)).collect();
+    let barricade_items: Vec<_> =
+        all.iter().filter(|c| c.series_id == Some(barricade)).collect();
+    assert_eq!(maze_items.len(), 4);
+    assert_eq!(barricade_items.len(), 2);
+
+    // Each series numbers itself from 1, independently of the other.
+    let mut maze_numbers: Vec<i64> = maze_items.iter().filter_map(|c| c.series_number).collect();
+    maze_numbers.sort_unstable();
+    assert_eq!(maze_numbers, vec![1, 2, 3, 4]);
+
+    let mut barricade_numbers: Vec<i64> =
+        barricade_items.iter().filter_map(|c| c.series_number).collect();
+    barricade_numbers.sort_unstable();
+    assert_eq!(barricade_numbers, vec![1, 2]);
+
+    // The 10PM slot is always the Barricade one.
+    assert!(barricade_items
+        .iter()
+        .all(|c| c.planned_time.as_deref() == Some("22:00")));
+    assert_eq!(barricade_items[0].series_label.as_deref(), Some("Barricade #001"));
+}
+
+#[test]
+fn generation_draws_titles_from_the_series_title_bank() {
+    let mut conn = test_conn().unwrap();
+    let series_id = make_series(&conn, "Barricade");
+    add_title_ideas_inner(
+        &conn,
+        Some(series_id),
+        &["One Move Changes Everything".into(), "Don't Blink".into()],
+    )
+    .unwrap();
+
+    let mut input = phase_input("P", "2026-08-03", "2026-08-04");
+    input.shorts_per_day = 0;
+    input.slots = vec![PhaseSlotInput {
+        series_id: Some(series_id),
+        ..slot("short", "22:00", 127)
+    }];
+    let phase_id = create_phase_inner(&mut conn, &input).unwrap();
+
+    let preview = generate_schedule_inner(
+        &mut conn,
+        &GenerateRequest { dry_run: true, ..generate_request(phase_id) },
+    )
+    .unwrap();
+    // A dry run shows the real titles without consuming them.
+    assert_eq!(preview.items[0].title, "One Move Changes Everything");
+    assert_eq!(preview.items[1].title, "Don't Blink");
+    let still_free: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM title_ideas WHERE used_at IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(still_free, 2);
+
+    generate_schedule_inner(&mut conn, &generate_request(phase_id)).unwrap();
+    let consumed: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM title_ideas WHERE used_at IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(consumed, 2, "both ideas should now be claimed");
+}
+
+#[test]
+fn generation_falls_back_to_the_series_label_when_the_bank_runs_dry() {
+    let mut conn = test_conn().unwrap();
+    let series_id = make_series(&conn, "Barricade");
+    add_title_ideas_inner(&conn, Some(series_id), &["Only One Idea".into()]).unwrap();
+
+    let mut input = phase_input("P", "2026-08-03", "2026-08-05");
+    input.shorts_per_day = 0;
+    input.slots = vec![PhaseSlotInput {
+        series_id: Some(series_id),
+        ..slot("short", "22:00", 127)
+    }];
+    let phase_id = create_phase_inner(&mut conn, &input).unwrap();
+
+    let result = generate_schedule_inner(&mut conn, &generate_request(phase_id)).unwrap();
+    assert_eq!(result.items[0].title, "Only One Idea");
+    assert_eq!(result.items[1].title, "Barricade #002");
+    assert_eq!(result.items[2].title, "Barricade #003");
+}
+
+/// Phase 01 as actually planned: 3 Aug launches with a single 22:00 upload,
+/// then 15 full days of three. 1 + 45 = 46, not 16 x 3 = 48.
+#[test]
+fn a_launch_day_exception_gives_the_real_phase_total() {
+    let mut conn = test_conn().unwrap();
+    let mut input = phase_input("Phase 01", "2026-08-03", "2026-08-18");
+    input.shorts_per_day = 0;
+    input.slots = vec![
+        slot("short", "13:00", 127),
+        slot("short", "18:00", 127),
+        slot("short", "22:00", 127),
+    ];
+    input.overrides = vec![PhaseDayOverrideInput {
+        day: "2026-08-03".into(),
+        shorts: 1,
+        videos: 0,
+        times: "22:00".into(),
+        note: "Launch day".into(),
+    }];
+    let id = create_phase_inner(&mut conn, &input).unwrap();
+
+    let phase = get_phase(&conn, id).unwrap();
+    assert_eq!(phase.duration_days, 16);
+    assert_eq!(phase.planned_shorts, 46);
+    assert_eq!(phase.overrides.len(), 1);
+
+    // Generation must produce exactly the planned number, not one more.
+    let result = generate_schedule_inner(&mut conn, &generate_request(id)).unwrap();
+    assert_eq!(result.created, 46);
+
+    let third = query_content(
+        &conn,
+        &ContentFilter {
+            date_from: Some("2026-08-03".into()),
+            date_to: Some("2026-08-03".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(third.total, 1, "launch day should hold a single upload");
+    assert_eq!(third.items[0].planned_time.as_deref(), Some("22:00"));
+}
+
+/// The upload grid writes an exception per day it changes. A day with every
+/// circle cleared publishes nothing; a day can also gain a one-off upload of
+/// a type the phase never otherwise makes.
+#[test]
+fn an_exception_day_can_be_emptied_or_given_an_extra_upload() {
+    let mut conn = test_conn().unwrap();
+    let mut input = phase_input("Phase 01", "2026-08-25", "2026-08-27");
+    input.shorts_per_day = 0;
+    input.slots = vec![slot("short", "13:00", 127), slot("short", "18:00", 127)];
+    input.overrides = vec![
+        // Every circle cleared.
+        PhaseDayOverrideInput {
+            day: "2026-08-26".into(),
+            shorts: 0,
+            videos: 0,
+            times: String::new(),
+            note: "Day off".into(),
+        },
+        // Both kept, plus a video at an hour the phase never uses.
+        PhaseDayOverrideInput {
+            day: "2026-08-27".into(),
+            shorts: 2,
+            videos: 1,
+            times: "10:00=video, 13:00=short, 18:00=short".into(),
+            note: "Bonus video".into(),
+        },
+    ];
+    let id = create_phase_inner(&mut conn, &input).unwrap();
+
+    // 2 + 0 + 3 across the three days.
+    let phase = get_phase(&conn, id).unwrap();
+    assert_eq!(phase.planned_total, 5);
+    assert_eq!(phase.planned_videos, 1, "the extra upload must count as a video");
+
+    let result = generate_schedule_inner(&mut conn, &generate_request(id)).unwrap();
+    assert_eq!(result.created, 5);
+
+    let day_off = query_content(
+        &conn,
+        &ContentFilter {
+            date_from: Some("2026-08-26".into()),
+            date_to: Some("2026-08-26".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(day_off.total, 0, "a cleared day publishes nothing");
+
+    let bonus = query_content(
+        &conn,
+        &ContentFilter {
+            date_from: Some("2026-08-27".into()),
+            date_to: Some("2026-08-27".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(bonus.total, 3);
+    let ten = bonus
+        .items
+        .iter()
+        .find(|c| c.planned_time.as_deref() == Some("10:00"))
+        .expect("the 10:00 upload should exist");
+    assert_eq!(ten.content_type, "video");
+}
+
+/// The number on the Phases page must always equal what generation creates,
+/// whatever mix of slots, weekday masks and exception days is in play.
+#[test]
+fn planned_totals_always_match_generation() {
+    let cases: Vec<(&str, &str, i64, Vec<PhaseSlotInput>, Vec<PhaseDayOverrideInput>)> = vec![
+        ("2026-08-03", "2026-08-09", 2, vec![], vec![]),
+        (
+            "2026-08-03",
+            "2026-08-16",
+            0,
+            vec![slot("short", "10:00", 0b0011111), slot("video", "20:00", 0b1000000)],
+            vec![],
+        ),
+        (
+            "2026-08-03",
+            "2026-08-10",
+            0,
+            vec![slot("short", "13:00", 127), slot("short", "22:00", 127)],
+            vec![
+                PhaseDayOverrideInput {
+                    day: "2026-08-03".into(),
+                    shorts: 1,
+                    videos: 0,
+                    times: "22:00".into(),
+                    note: String::new(),
+                },
+                // A day off entirely.
+                PhaseDayOverrideInput {
+                    day: "2026-08-07".into(),
+                    shorts: 0,
+                    videos: 0,
+                    times: String::new(),
+                    note: "Break".into(),
+                },
+            ],
+        ),
+    ];
+
+    for (start, end, per_day, slots, overrides) in cases {
+        let mut conn = test_conn().unwrap();
+        let mut input = phase_input("P", start, end);
+        input.shorts_per_day = per_day;
+        input.videos_per_day = 0;
+        input.slots = slots;
+        input.overrides = overrides;
+        let id = create_phase_inner(&mut conn, &input).unwrap();
+
+        let planned = get_phase(&conn, id).unwrap().planned_total;
+        let created = generate_schedule_inner(&mut conn, &generate_request(id))
+            .unwrap()
+            .created;
+        assert_eq!(planned, created, "phase {start}..{end} planned/created drift");
+    }
+}
+
+#[test]
+fn phase_progress_tracks_uploaded_content() {
+    let mut conn = test_conn().unwrap();
+    let mut input = phase_input("P", "2026-08-03", "2026-08-04");
+    input.shorts_per_day = 2;
+    let id = create_phase_inner(&mut conn, &input).unwrap();
+    generate_schedule_inner(&mut conn, &generate_request(id)).unwrap();
+
+    conn.execute(
+        "UPDATE content SET status = 'published' WHERE planned_date = '2026-08-03'",
+        [],
+    )
+    .unwrap();
+
+    let phase = get_phase(&conn, id).unwrap();
+    assert_eq!(phase.planned_total, 4);
+    assert_eq!(phase.content_done, 2);
+    assert_eq!(phase.progress_percent, 50.0);
+}
+
+/// The first launch after channels arrived must not lose the single database
+/// this app used to keep. It becomes a channel; the original is kept aside.
+#[test]
+fn adopting_the_old_database_keeps_every_row() {
+    let root = std::env::temp_dir().join(format!(
+        "clipflow-adopt-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+
+    // A legacy database with one recognisable phase in it.
+    let legacy = root.join("clipflow.db");
+    {
+        let mut conn = crate::db::open_connection(&legacy).unwrap();
+        create_phase_inner(&mut conn, &phase_input("Before channels", "2026-08-01", "2026-08-05"))
+            .unwrap();
+    }
+
+    let channels = crate::channels::Channels::new(root.clone());
+    let registry = crate::channels::adopt_existing(&channels).unwrap();
+
+    assert_eq!(registry.channels.len(), 1, "one channel is created");
+    let id = registry.channels[0].id.clone();
+    assert_eq!(registry.last_opened.as_deref(), Some(id.as_str()));
+    assert!(!legacy.exists(), "the original is moved out of the way");
+    assert!(
+        root.join("clipflow-pre-channels.db").exists(),
+        "the original is kept as a safety net"
+    );
+
+    let conn = crate::db::open_connection(&channels.db_path(&id)).unwrap();
+    let name: String = conn
+        .query_row("SELECT name FROM phases", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(name, "Before channels", "the data came across");
+    drop(conn);
+
+    // A second launch must not adopt anything again.
+    let again = channels.read().unwrap();
+    assert_eq!(again.channels.len(), 1);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// No channel open means no command may touch a database.
+#[test]
+fn a_closed_handle_refuses_to_hand_out_a_connection() {
+    let db = crate::db::Db::closed().unwrap();
+    assert!(!db.is_open(), "nothing is open until a channel is picked");
+}
