@@ -1,15 +1,10 @@
 # Samples
 
-Reference material and test data. Nothing here is bundled into the app - it
-sits outside `public/`, so the build only ever ships the icon.
+Test data. Nothing here is bundled into the app.
 
 | File | What it is |
 | --- | --- |
-| `clipflow-demo-backup.db` | A ClipFlow backup holding invented data: 4 phases (two finished, one running through today, one still ahead and deliberately empty so **Generate** has something to fill), 3 series with title banks that still hold free titles, 4 playlists, 165 content items covering every status - including published and cancelled ones, which archive themselves - plus one archived by hand, 5 templates (3 descriptions, 2 tag sets), and two exception days. |
-| `00 - Random Clips Craze.docx` | The original channel plan - phases, upload-time grid, Phase 01 content table. |
-| `00 - Playlists.docx` | Playlist names, descriptions and tag blocks. |
-| `01 - Barricade Epic Moments.docx` | Barricade description, tags and title ideas. |
-| `02 - Color Maze Game.docx` | Color Maze description, tags and title ideas. |
+| `clipflow-demo-backup.db` | A ClipFlow backup holding invented data: 4 phases (two finished, one running on the day the file was made, one still ahead and deliberately empty so **Generate** has something to fill), 3 series with title banks that still hold free titles, 4 playlists, 165 content items covering every status - including published and cancelled ones, which archive themselves - plus one archived by hand, 5 templates (3 descriptions, 2 tag sets), and two exception days. |
 
 ## Trying the demo data
 

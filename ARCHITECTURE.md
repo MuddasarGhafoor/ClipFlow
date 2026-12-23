@@ -92,11 +92,12 @@ channel is open. Only the label under "ClipFlow" in the sidebar changes.
 | Page | File | What it does |
 | --- | --- | --- |
 | Channels | `pages/Channels.tsx` | The front door. Cards with content and phase counts; open, edit, delete. Shown only when no channel is open. |
-| Home | `pages/Home.tsx` | Channel totals, the active phase in full, today's uploads, what is coming up, the next 15 days, the pipeline by status. Read-only. |
-| Calendar | `pages/CalendarPage.tsx` | Month grid, dots and `done/total` per day, a side panel per day that opens the shared view dialog. |
+| Home | `pages/Home.tsx` | Channel totals, the active phase in full, today's uploads, what is coming up, the next 15 days, the pipeline by status. Status can be changed from today's list. |
+| Upload | `pages/UploadPage.tsx` | One item at a time: copy the title, description and tags, mark it scheduled, go on. Works from the keyboard. |
+| Calendar | `pages/CalendarPage.tsx` | Month grid, dots and `done/total` per day, a side panel per day that opens the shared view dialog. Items are dragged from the panel onto another day. |
 | Library | `pages/LibraryPage.tsx` | Five tabs, each its own page component: Content, Phases, Series, Playlists, Templates. The tab is part of the URL. |
 | Reports | `pages/Reports.tsx` | Totals, daily activity by status over any window inside the phases (bars or lines), content by status, and collapsible progress per phase, series and playlist. |
-| Settings | `pages/SettingsPage.tsx` | Appearance, new-content defaults, backups and restore, password, database path. |
+| Settings | `pages/SettingsPage.tsx` | Appearance, new-content defaults, reminders, backups and restore, password, database path. |
 
 ### Shared components worth knowing
 
@@ -108,9 +109,14 @@ channel is open. Only the label under "ClipFlow" in the sidebar changes.
 | `components/ContentListModal.tsx` | "Content" for one phase, series or playlist, with its own viewer and editor stacked on top. |
 | `components/Detail.tsx` | `DetailRow`, `DetailBlock`, `DetailTags`, `DetailCard` - the building blocks every view dialog is made of. |
 | `components/ExportDialog.tsx` | The whole export UI. |
+| `components/Dropdown.tsx` | `Popover` and `Dropdown` - every menu in the app, in place of the system ones. |
+| `components/DateTime.tsx` | `DatePicker`, `TimePicker` and `NumberField`. |
+| `components/StatusSelect.tsx` | The status menu, as a form field and as a one-click badge. |
+| `components/BulkBar.tsx` | Edit, duplicate, archive or delete the ticked items. |
 | `components/ui.tsx` | Buttons, inputs, modals, cards, progress bars - no domain knowledge. |
 | `lib/upload-grid.ts` | Turns a phase's cadence and exception days into the editable circle grid, and back into slots and overrides. |
 | `lib/pdf.ts` | Draws the PDF export with jsPDF + autoTable. |
+| `lib/pdf-text.ts` | Draws text the PDF font has no letters for, such as emoji and Urdu. |
 
 ---
 
@@ -123,7 +129,8 @@ Channel (a database file)
           ├── Series   ── owns its own numbering and a bank of title ideas
           ├── Playlist ── the YouTube playlist and its description
           └── Status   ── pending → ready → scheduled → published (or cancelled)
-    Template ── reusable description / tag text, applied by hand
+    Template ── reusable description / tag text; {number}, {title},
+                 {series}, {phase} and {type} are filled in on save
 ```
 
 **Two kinds of numbering, and they never collide:**
@@ -173,14 +180,14 @@ ClipFlow/
 ├── tsconfig.json           ← TypeScript config (strict)
 ├── vite.config.ts          ← dev server on port 1420, build to dist/
 │
-├── public/                 ← static assets copied verbatim (app-icon.png)
-├── samples/                ← demo backup + the original Word plans (not bundled)
+├── docs/screenshots/       ← the pictures in README.md
+├── samples/                ← demo backup (not bundled)
 │
 ├── src/                    ← the frontend
 │   ├── main.tsx            ← React root, router, QueryClient, AppProvider
 │   ├── App.tsx             ← channel gate, lock screen, routes
 │   ├── index.css           ← Tailwind layer + the CSS variables the theme uses
-│   ├── assets/
+│   ├── assets/             ← logo.svg, the source of every app icon
 │   ├── components/         ← shared UI (see the table above)
 │   ├── lib/                ← api, types, utils, app context, pdf, upload grid
 │   └── pages/              ← one file per screen
@@ -199,8 +206,9 @@ ClipFlow/
         ├── channels.rs     ← channel registry, folders, first-run adoption
         ├── models.rs       ← every serde struct crossing the IPC boundary
         ├── error.rs        ← AppError and the Result alias
+        ├── reminders.rs    ← notifications before an upload is due
         ├── util.rs         ← dates, times, ids
-        ├── tests.rs        ← 43 tests, all against in-memory databases
+        ├── tests.rs        ← the tests, all against in-memory databases
         └── commands/       ← one file per subject
 ```
 
@@ -234,10 +242,11 @@ Remove-Item -Recurse -Force node_modules, dist, src-tauri/target, src-tauri/gen
 
 - `package-lock.json` and `src-tauri/Cargo.lock` - they pin exact versions.
   Without them a fresh clone can install different libraries than you tested.
-- `src-tauri/icons/` - the app icons.
+- `src/assets/logo.svg` and `src-tauri/icons/` - the logo and the icons made
+  from it with `npm run tauri icon src/assets/logo.svg`.
 - `src-tauri/capabilities/` - without them the WebView loses permission to use
   the dialog, filesystem, clipboard and notification plugins.
-- `public/` and `samples/`.
+- `docs/` and `samples/`.
 
 **Your data is never in the repo.** The databases live in the OS app-data
 directory (`%APPDATA%/com.clipflow.app/` on Windows), not in the project, so
@@ -308,21 +317,20 @@ bundles the result. Output lands in:
 src-tauri/target/release/
 ├── clipflow.exe                       ← the standalone executable
 └── bundle/
-    ├── msi/ClipFlow_0.1.0_x64_en-US.msi     ← Windows installer
-    └── nsis/ClipFlow_0.1.0_x64-setup.exe    ← NSIS installer
+    └── nsis/ClipFlow_1.0.0_x64-setup.exe    ← the installer
 ```
 
 - `clipflow.exe` runs on its own - copy it anywhere. It creates its app-data
   folder on first launch.
-- The installers are what you hand to someone else; they add a Start-menu entry
-  and an uninstaller.
+- The installer is what you hand to someone else; it adds a Start-menu entry and
+  an uninstaller, and needs no administrator rights.
 - The first release build is slow (optimised, from scratch). Later ones reuse
   `src-tauri/target`.
 
 Version and product name come from `src-tauri/tauri.conf.json`. Bump `version`
-there before cutting a release; the installer filenames follow it.
+there before cutting a release; the installer filename follows it.
 
-To build only the executable and skip the installers:
+To build only the executable and skip the installer:
 
 ```bash
 cd src-tauri && cargo build --release

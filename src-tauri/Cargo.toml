@@ -1,8 +1,8 @@
 [package]
 name = "clipflow"
-version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+version = "1.0.0"
+description = "Plan, prepare and track your YouTube uploads"
+authors = ["Muddasar Ali Ghafoor"]
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
