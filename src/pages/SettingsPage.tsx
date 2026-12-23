@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { sendNotification } from "@tauri-apps/plugin-notification";
 import {
+  Bell,
   DatabaseBackup,
   FolderOpen,
   Moon,
@@ -11,6 +13,9 @@ import {
 import { useState } from "react";
 
 import { TopBar } from "../components/AppShell";
+import { NumberField } from "../components/DateTime";
+import { Dropdown } from "../components/Dropdown";
+import { STATUS_OPTIONS } from "../components/StatusSelect";
 import {
   Button,
   Card,
@@ -19,7 +24,6 @@ import {
   Input,
   Loading,
   Segmented,
-  Select,
   Toggle,
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
@@ -27,7 +31,6 @@ import { useApp } from "../lib/app-context";
 import type { BackupFile, ContentStatus } from "../lib/types";
 import {
   ACCENTS,
-  STATUS_META,
   STATUS_ORDER,
   formatDateTime,
 } from "../lib/utils";
@@ -155,6 +158,7 @@ export default function SettingsPage() {
     }
   }
 
+  const remindersOn = settings.notifications_enabled !== "false";
   const autoOn = settings.auto_backup_enabled === "true";
 
   return (
@@ -204,21 +208,52 @@ export default function SettingsPage() {
               />
             </Row>
             <Row label="Status" hint="What a new item starts as">
-              <Select
+              <Dropdown<ContentStatus>
+                className="w-40"
                 value={
                   STATUS_ORDER.includes(settings.default_status as ContentStatus)
-                    ? settings.default_status
+                    ? (settings.default_status as ContentStatus)
                     : "pending"
                 }
-                onChange={(e) => setSetting("default_status", e.target.value)}
-                className="w-36"
+                onChange={(v) => setSetting("default_status", v)}
+                options={STATUS_OPTIONS}
+              />
+            </Row>
+          </Section>
+
+          <Section title="Reminders">
+            <Row label="Remind me before an upload" hint="While ClipFlow is open">
+              <Toggle
+                checked={remindersOn}
+                onChange={(v) => setSetting("notifications_enabled", String(v))}
+              />
+            </Row>
+            <Row label="How early">
+              <Dropdown
+                className="w-40"
+                disabled={!remindersOn}
+                value={settings.notify_upcoming_minutes ?? "60"}
+                onChange={(v) => setSetting("notify_upcoming_minutes", v)}
+                options={[
+                  { value: "0", label: "At upload time" },
+                  { value: "10", label: "10 minutes" },
+                  { value: "30", label: "30 minutes" },
+                  { value: "60", label: "1 hour" },
+                  { value: "120", label: "2 hours" },
+                  { value: "360", label: "6 hours" },
+                  { value: "1440", label: "1 day" },
+                ]}
+              />
+            </Row>
+            <Row label="Try it" hint="Shows how a reminder looks on this computer">
+              <Button
+                size="sm"
+                onClick={() =>
+                  sendNotification({ title: "Upload due 6:00 PM", body: "Your title here" })
+                }
               >
-                {STATUS_ORDER.map((s) => (
-                  <option key={s} value={s}>
-                    {STATUS_META[s].label}
-                  </option>
-                ))}
-              </Select>
+                <Bell size={13} /> Send a test
+              </Button>
             </Row>
           </Section>
 
@@ -231,27 +266,28 @@ export default function SettingsPage() {
               />
             </Row>
             <Row label="How often">
-              <Select
-                value={settings.auto_backup_every_days ?? "1"}
-                onChange={(e) => setSetting("auto_backup_every_days", e.target.value)}
+              <Dropdown
                 className="w-40"
                 disabled={!autoOn}
-              >
-                <option value="1">Every day</option>
-                <option value="2">Every 2 days</option>
-                <option value="3">Every 3 days</option>
-                <option value="7">Every week</option>
-                <option value="14">Every 2 weeks</option>
-                <option value="30">Every month</option>
-              </Select>
+                value={settings.auto_backup_every_days ?? "1"}
+                onChange={(v) => setSetting("auto_backup_every_days", v)}
+                options={[
+                  { value: "1", label: "Every day" },
+                  { value: "2", label: "Every 2 days" },
+                  { value: "3", label: "Every 3 days" },
+                  { value: "7", label: "Every week" },
+                  { value: "14", label: "Every 2 weeks" },
+                  { value: "30", label: "Every month" },
+                ]}
+              />
             </Row>
             <Row label="Backups to keep" hint="Older ones are removed automatically">
-              <Input
-                type="number"
+              <NumberField
+                className="w-40"
                 min={1}
-                value={settings.auto_backup_keep ?? "10"}
-                onChange={(e) => setSetting("auto_backup_keep", e.target.value)}
-                className="h-8 w-20"
+                max={999}
+                value={Number(settings.auto_backup_keep) || 10}
+                onChange={(v) => setSetting("auto_backup_keep", String(v))}
               />
             </Row>
             <Row
@@ -370,18 +406,19 @@ export default function SettingsPage() {
               label="Lock when idle"
               hint={settings.password_set === "true" ? undefined : "Needs a password first"}
             >
-              <Select
-                value={settings.auto_lock_minutes}
-                onChange={(e) => setSetting("auto_lock_minutes", e.target.value)}
-                className="w-36"
+              <Dropdown
+                className="w-40"
                 disabled={settings.password_set !== "true"}
-              >
-                <option value="0">Never</option>
-                <option value="5">After 5 min</option>
-                <option value="15">After 15 min</option>
-                <option value="30">After 30 min</option>
-                <option value="60">After 1 hour</option>
-              </Select>
+                value={settings.auto_lock_minutes}
+                onChange={(v) => setSetting("auto_lock_minutes", v)}
+                options={[
+                  { value: "0", label: "Never" },
+                  { value: "5", label: "After 5 min" },
+                  { value: "15", label: "After 15 min" },
+                  { value: "30", label: "After 30 min" },
+                  { value: "60", label: "After 1 hour" },
+                ]}
+              />
             </Row>
           </Section>
         </div>

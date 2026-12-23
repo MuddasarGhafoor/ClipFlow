@@ -13,6 +13,7 @@ import Home from "./pages/Home";
 import Reports from "./pages/Reports";
 import LibraryPage from "./pages/LibraryPage";
 import SettingsPage from "./pages/SettingsPage";
+import UploadPage from "./pages/UploadPage";
 
 function LockScreen() {
   const { unlock, notify } = useApp();
@@ -142,6 +143,7 @@ export default function App() {
       <main className="flex min-w-0 flex-1 flex-col">
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/upload" element={<UploadPage />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/library" element={<ToLibraryTab tab="content" />} />
           <Route path="/library/:tab" element={<LibraryPage />} />

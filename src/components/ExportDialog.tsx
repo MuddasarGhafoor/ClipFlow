@@ -9,14 +9,16 @@ import { buildPdf } from "../lib/pdf";
 import type { ContentFilter, ContentStatus, ContentType, ExportDataset } from "../lib/types";
 import {
   STATUS_META,
-  STATUS_ORDER,
   cn,
   downloadFileName,
   formatDate,
   plural,
   todayISO,
 } from "../lib/utils";
-import { Button, Checkbox, Field, Input, Modal, Select } from "./ui";
+import { DatePicker } from "./DateTime";
+import { Dropdown } from "./Dropdown";
+import { STATUS_OPTIONS } from "./StatusSelect";
+import { Button, Checkbox, Field, Modal } from "./ui";
 
 const FORMATS = [
   {
@@ -373,81 +375,72 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Belongs to">
-                <Select
+                <Dropdown<Scope>
                   disabled={!wantsContent}
                   value={scope}
-                  onChange={(e) => {
-                    setScope(e.target.value as Scope);
+                  onChange={(v) => {
+                    setScope(v);
                     setTargetId("");
                   }}
-                >
-                  <option value="all">Everything</option>
-                  <option value="phase">One phase</option>
-                  <option value="series">One series</option>
-                  <option value="playlist">One playlist</option>
-                </Select>
+                  options={[
+                    { value: "all", label: "Everything" },
+                    { value: "phase", label: "One phase" },
+                    { value: "series", label: "One series" },
+                    { value: "playlist", label: "One playlist" },
+                  ]}
+                />
               </Field>
               <Field label={scope === "all" ? "Everything" : "Which one"}>
-                <Select
+                <Dropdown
                   value={targetId}
                   disabled={!wantsContent || scope === "all"}
-                  onChange={(e) => setTargetId(e.target.value)}
-                >
-                  <option value="">
-                    {scope === "all" ? "The whole channel" : "Choose…"}
-                  </option>
-                  {targets.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={setTargetId}
+                  placeholder={scope === "all" ? "The whole channel" : "Choose..."}
+                  options={targets.map((t) => ({ value: String(t.id), label: t.label }))}
+                />
               </Field>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Status">
-                <Select
+                <Dropdown<ContentStatus | "">
                   disabled={!wantsContent}
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as ContentStatus | "")}
-                >
-                  <option value="">Every status</option>
-                  {STATUS_ORDER.map((s) => (
-                    <option key={s} value={s}>
-                      {STATUS_META[s].label}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={setStatus}
+                  options={[{ value: "", label: "Every status" }, ...STATUS_OPTIONS]}
+                />
               </Field>
               <Field label="Type">
-                <Select
+                <Dropdown<ContentType | "">
                   disabled={!wantsContent}
                   value={contentType}
-                  onChange={(e) => setContentType(e.target.value as ContentType | "")}
-                >
-                  <option value="">Shorts and videos</option>
-                  <option value="short">Shorts only</option>
-                  <option value="video">Videos only</option>
-                </Select>
+                  onChange={setContentType}
+                  options={[
+                    { value: "", label: "Shorts and videos" },
+                    { value: "short", label: "Shorts only" },
+                    { value: "video", label: "Videos only" },
+                  ]}
+                />
               </Field>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Slots from" hint="Empty means no limit">
-                <Input
-                  type="date"
+                <DatePicker
+                  clearable
+                  placeholder="Any date"
                   value={from}
                   max={to || undefined}
-                  onChange={(e) => setFrom(e.target.value)}
+                  onChange={setFrom}
                 />
               </Field>
               <Field label="Slots to" hint="Also the report's window">
-                <Input
-                  type="date"
+                <DatePicker
+                  clearable
+                  placeholder="Any date"
                   value={to}
                   min={from || undefined}
-                  onChange={(e) => setTo(e.target.value)}
+                  onChange={setTo}
                 />
               </Field>
             </div>
@@ -492,13 +485,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             </p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Format" hint={chosenFormat.hint}>
-                <Select value={format} onChange={(e) => setFormat(e.target.value)}>
-                  {FORMATS.map((f) => (
-                    <option key={f.format} value={f.format}>
-                      {f.label}
-                    </option>
-                  ))}
-                </Select>
+                <Dropdown
+                  value={format}
+                  onChange={setFormat}
+                  options={FORMATS.map((f) => ({ value: f.format, label: f.label }))}
+                />
               </Field>
               <Field
                 label="PDF layout"

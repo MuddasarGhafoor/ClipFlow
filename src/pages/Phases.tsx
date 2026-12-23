@@ -17,8 +17,11 @@ import { useEffect, useMemo, useState } from "react";
 
 import { TopBar } from "../components/AppShell";
 import { ContentListModal } from "../components/ContentListModal";
+import { DatePicker, NumberField, TimePicker } from "../components/DateTime";
 import { DetailBlock, DetailCard, DetailRow } from "../components/Detail";
+import { Dropdown, withNone } from "../components/Dropdown";
 import { SectionToolbar } from "../components/SectionToolbar";
+import { STATUS_OPTIONS } from "../components/StatusSelect";
 import { TemplatePicker, TitleBankPicker } from "../components/pickers";
 import {
   Badge,
@@ -32,7 +35,6 @@ import {
   Loading,
   Modal,
   ProgressBar,
-  Select,
   Textarea,
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
@@ -58,6 +60,7 @@ import type {
 import {
   ACCENTS,
   PHASE_STATUS_META,
+  FILL_HINT,
   STATUS_META,
   STATUS_ORDER,
   cn,
@@ -159,20 +162,20 @@ function ExceptionModal({
         )}
         {draft.map((extra, i) => (
           <div key={i} className="flex items-center gap-2">
-            <Input
-              type="time"
+            <TimePicker
               value={extra.time}
-              onChange={(e) => update(i, { time: e.target.value })}
+              onChange={(time) => update(i, { time })}
               className="w-32"
             />
-            <Select
+            <Dropdown<ContentType>
               value={extra.contentType}
-              onChange={(e) => update(i, { contentType: e.target.value as ContentType })}
+              onChange={(contentType) => update(i, { contentType })}
               className="w-28"
-            >
-              <option value="short">Short</option>
-              <option value="video">Video</option>
-            </Select>
+              options={[
+                { value: "short", label: "Short" },
+                { value: "video", label: "Video" },
+              ]}
+            />
             <div className="flex-1" />
             <Button
               size="icon"
@@ -258,11 +261,11 @@ function UploadGrid({
               <span className="text-[11px] font-semibold text-fg-muted">
                 {col.contentType === "short" ? "S" : "V"}
               </span>
-              <Input
-                type="time"
+              <TimePicker
+                compact
                 value={col.slotTime}
-                onChange={(e) => onColumnTime(i, e.target.value)}
-                className="h-7 w-16 px-1 text-center text-[11px]"
+                onChange={(time) => onColumnTime(i, time)}
+                className="w-16"
               />
               <button
                 type="button"
@@ -558,35 +561,32 @@ function PhaseModal({
             <div className="rounded-md border border-border p-3">
               <div className="grid grid-cols-4 gap-3">
                 <Field label="Start date">
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={details.startDate}
-                    onChange={(e) => set("startDate", e.target.value)}
+                    onChange={(v) => set("startDate", v)}
                   />
                 </Field>
                 <Field label="End date">
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={details.endDate}
-                    onChange={(e) => set("endDate", e.target.value)}
+                    min={details.startDate || undefined}
+                    onChange={(v) => set("endDate", v)}
                   />
                 </Field>
                 <Field label="Shorts / day">
-                  <Input
-                    type="number"
+                  <NumberField
                     min={0}
                     max={10}
                     value={details.shortsPerDay}
-                    onChange={(e) => set("shortsPerDay", Number(e.target.value))}
+                    onChange={(v) => set("shortsPerDay", v)}
                   />
                 </Field>
                 <Field label="Videos / day">
-                  <Input
-                    type="number"
+                  <NumberField
                     min={0}
                     max={10}
                     value={details.videosPerDay}
-                    onChange={(e) => set("videosPerDay", Number(e.target.value))}
+                    onChange={(v) => set("videosPerDay", v)}
                   />
                 </Field>
               </div>
@@ -772,6 +772,14 @@ function GenerateModal({
     queryFn: () => api.listPlaylists(),
     enabled: open,
   });
+  const seriesOptions = withNone(
+    "No series",
+    (seriesList ?? []).map((s) => ({ value: s.id, label: s.name })),
+  );
+  const playlistOptions = withNone(
+    "No playlist",
+    (playlists ?? []).map((p) => ({ value: p.id, label: p.title })),
+  );
   /** Every free title, so rows can be filled without touching the bank yet. */
   const { data: ideas } = useQuery({
     queryKey: ["title-ideas", "all-unused"],
@@ -1168,45 +1176,37 @@ function GenerateModal({
               </p>
               <div className="grid grid-cols-3 gap-3">
                 <Field label="Status">
-                  <Select
+                  <Dropdown<ContentStatus>
                     value={status}
-                    onChange={(e) => applyStatus(e.target.value as ContentStatus)}
-                  >
-                    {STATUS_ORDER.map((s) => (
-                      <option key={s} value={s}>
-                        {STATUS_META[s].label}
-                      </option>
-                    ))}
-                  </Select>
+                    onChange={applyStatus}
+                    options={STATUS_OPTIONS}
+                  />
                 </Field>
                 <Field label="Series" hint="Titles come from the series' bank">
-                  <Select value={seriesId} onChange={(e) => applySeries(e.target.value)}>
-                    <option value="keep">Keep each slot's series</option>
-                    <option value="">No series</option>
-                    {seriesList?.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </Select>
+                  <Dropdown
+                    value={seriesId}
+                    onChange={applySeries}
+                    options={[
+                      { value: "keep", label: "Keep each slot's series" },
+                      { value: "", label: "No series" },
+                      ...(seriesList ?? []).map((s) => ({ value: String(s.id), label: s.name })),
+                    ]}
+                  />
                 </Field>
                 <Field label="Playlist">
-                  <Select
+                  <Dropdown
                     value={playlistId}
-                    onChange={(e) => applyPlaylist(e.target.value)}
-                  >
-                    <option value="">No playlist</option>
-                    {playlists?.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title}
-                      </option>
-                    ))}
-                  </Select>
+                    onChange={applyPlaylist}
+                    options={[
+                      { value: "", label: "No playlist" },
+                      ...(playlists ?? []).map((p) => ({ value: String(p.id), label: p.title })),
+                    ]}
+                  />
                 </Field>
               </div>
 
               <div className="mt-3 grid grid-cols-2 gap-3">
-                <Field label="Description">
+                <Field label="Description" hint={FILL_HINT}>
                   <div className="flex gap-1.5">
                     <Textarea
                       rows={4}
@@ -1289,54 +1289,29 @@ function GenerateModal({
                         <Lightbulb size={13} />
                       </Button>
                     </div>
-                    <Select
-                      value={row.seriesId ?? ""}
-                      onChange={(e) =>
-                        patchRow(row.key, {
-                          seriesId: e.target.value === "" ? null : Number(e.target.value),
-                          title: "",
-                          titleIdeaId: null,
-                        })
+                    <Dropdown<number | null>
+                      size="sm"
+                      className="w-40 shrink-0"
+                      value={row.seriesId}
+                      onChange={(seriesId) =>
+                        patchRow(row.key, { seriesId, title: "", titleIdeaId: null })
                       }
-                      className="h-8 w-40 shrink-0 text-[12px]"
-                    >
-                      <option value="">No series</option>
-                      {seriesList?.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </Select>
-                    <Select
-                      value={row.playlistId ?? ""}
-                      onChange={(e) =>
-                        patchRow(row.key, {
-                          playlistId:
-                            e.target.value === "" ? null : Number(e.target.value),
-                        })
-                      }
-                      className="h-8 w-40 shrink-0 text-[12px]"
-                    >
-                      <option value="">No playlist</option>
-                      {playlists?.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.title}
-                        </option>
-                      ))}
-                    </Select>
-                    <Select
+                      options={seriesOptions}
+                    />
+                    <Dropdown<number | null>
+                      size="sm"
+                      className="w-40 shrink-0"
+                      value={row.playlistId}
+                      onChange={(playlistId) => patchRow(row.key, { playlistId })}
+                      options={playlistOptions}
+                    />
+                    <Dropdown<ContentStatus>
+                      size="sm"
+                      className="w-28 shrink-0"
                       value={row.status}
-                      onChange={(e) =>
-                        patchRow(row.key, { status: e.target.value as ContentStatus })
-                      }
-                      className="h-8 w-28 shrink-0 text-[12px]"
-                    >
-                      {STATUS_ORDER.map((s) => (
-                        <option key={s} value={s}>
-                          {STATUS_META[s].label}
-                        </option>
-                      ))}
-                    </Select>
+                      onChange={(status) => patchRow(row.key, { status })}
+                      options={STATUS_OPTIONS}
+                    />
                     <Button
                       size="icon"
                       variant="ghost"

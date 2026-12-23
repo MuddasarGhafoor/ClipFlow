@@ -6,7 +6,7 @@ import {
   ChevronDown,
   TrendingUp,
 } from "lucide-react";
-import { useMemo, useEffect, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Bar,
   BarChart,
@@ -22,12 +22,13 @@ import {
 } from "recharts";
 
 import { TopBar } from "../components/AppShell";
+import { DatePicker } from "../components/DateTime";
+import { Popover } from "../components/Dropdown";
 import {
   Button,
   Card,
   CardHeader,
   EmptyState,
-  Input,
   Loading,
   ProgressBar,
   Segmented,
@@ -157,7 +158,7 @@ function RangePicker({
   // input reports "" while a segment is half typed, so reading it straight
   // into the range made every keystroke snap the window somewhere else.
   const [draft, setDraft] = useState<{ from: string; to: string } | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const resolved = resolveRange(value, bounds);
 
   const toggle = () => {
@@ -176,27 +177,10 @@ function RangePicker({
     setOpen(false);
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-        setDraft(null);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        setDraft(null);
-      }
-    };
-    document.addEventListener("mousedown", onClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  const close = () => {
+    setOpen(false);
+    setDraft(null);
+  };
 
   const label =
     value.kind === "custom"
@@ -204,8 +188,9 @@ function RangePicker({
       : (PRESETS.find((p) => p.span === value.span)?.label ?? "1 month");
 
   return (
-    <div ref={ref} className="relative shrink-0">
+    <div className="shrink-0">
       <button
+        ref={button}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -221,11 +206,13 @@ function RangePicker({
         <ChevronDown size={14} className="shrink-0 text-fg-subtle" />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          className="absolute right-0 top-10 z-40 w-[300px] overflow-hidden rounded-md border border-border bg-elevated py-1 shadow-lg"
-        >
+      <Popover
+        anchor={button}
+        open={open}
+        onClose={close}
+        align="right"
+        className="w-[320px] py-1"
+      >
           {PRESETS.map((preset) => {
             const active = value.kind === "preset" && value.span === preset.span;
             const win = resolveRange({ kind: "preset", span: preset.span }, bounds);
@@ -275,32 +262,30 @@ function RangePicker({
           {draft && (
             <div className="px-2.5 pb-1 pt-2">
               <div className="flex items-end gap-2">
-                <label className="flex-1">
+                <div className="min-w-0 flex-1">
                   <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-fg-muted">
                     From
                   </span>
-                  <Input
-                    type="date"
-                    className="h-8 px-1.5"
+                  <DatePicker
+                    className="h-8 px-2 text-[12px]"
                     value={draft.from}
                     min={bounds?.min}
                     max={bounds?.max}
-                    onChange={(e) => setDraft({ ...draft, from: e.target.value })}
+                    onChange={(from) => setDraft({ ...draft, from })}
                   />
-                </label>
-                <label className="flex-1">
+                </div>
+                <div className="min-w-0 flex-1">
                   <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-fg-muted">
                     To
                   </span>
-                  <Input
-                    type="date"
-                    className="h-8 px-1.5"
+                  <DatePicker
+                    className="h-8 px-2 text-[12px]"
                     value={draft.to}
                     min={bounds?.min}
                     max={bounds?.max}
-                    onChange={(e) => setDraft({ ...draft, to: e.target.value })}
+                    onChange={(to) => setDraft({ ...draft, to })}
                   />
-                </label>
+                </div>
               </div>
               <Button
                 variant="primary"
@@ -320,8 +305,7 @@ function RangePicker({
               outside that can be picked.
             </p>
           )}
-        </div>
-      )}
+      </Popover>
     </div>
   );
 }

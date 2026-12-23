@@ -1587,3 +1587,130 @@ fn cancelled_items_are_not_remaining() {
     let shorts = &report.type_progress[0];
     assert_eq!((shorts.planned, shorts.done, shorts.remaining), (4, 2, 2));
 }
+
+#[test]
+fn bulk_edit_numbers_items_in_their_new_series_and_moves_dates() {
+    use crate::commands::content::{bulk_update_content_inner, duplicate_content_inner};
+    let conn = test_conn().unwrap();
+    let (old, new) = (make_series(&conn, "Old"), make_series(&conn, "New"));
+    let ids: Vec<i64> = [Some("2026-02-27"), Some("2026-12-31"), None]
+        .iter()
+        .map(|date| {
+            let input = ContentInput {
+                series_id: Some(Some(old)),
+                planned_date: Some(date.map(String::from)),
+                ..Default::default()
+            };
+            insert_content(&conn, &input).unwrap()
+        })
+        .collect();
+    let patch = crate::models::BulkPatch {
+        series_id: Some(Some(new)),
+        status: Some("scheduled".into()),
+        shift_days: Some(2),
+        ..Default::default()
+    };
+    assert_eq!(bulk_update_content_inner(&conn, &ids, &patch).unwrap(), 3);
+    let all: Vec<_> = ids.iter().map(|id| get_content(&conn, *id).unwrap()).collect();
+    let numbers: Vec<_> = all.iter().map(|c| c.series_number).collect();
+    assert_eq!(numbers, [Some(1), Some(2), Some(3)]);
+    let dates: Vec<_> = all.iter().map(|c| c.planned_date.as_deref()).collect();
+    assert_eq!(dates, [Some("2026-03-01"), Some("2027-01-02"), None]);
+    assert!(all.iter().all(|c| c.uploaded_at.is_some()));
+
+    // One bad id and nothing changes.
+    let back = crate::models::BulkPatch { status: Some("pending".into()), ..Default::default() };
+    assert!(bulk_update_content_inner(&conn, &[ids[0], 9999], &back).is_err());
+    assert_eq!(get_content(&conn, ids[0]).unwrap().status, "scheduled");
+
+    // Taking a status back also takes back the upload date.
+    bulk_update_content_inner(&conn, &ids[..1], &back).unwrap();
+    assert!(get_content(&conn, ids[0]).unwrap().uploaded_at.is_none());
+
+    let copy = &duplicate_content_inner(&conn, &ids[1..2]).unwrap()[0];
+    assert_eq!((copy.status.as_str(), copy.series_number), ("pending", Some(4)));
+    assert!(copy.planned_date.is_none() && copy.uploaded_at.is_none());
+}
+
+#[test]
+fn templates_fill_themselves_in() {
+    use crate::commands::series::{add_used_title_idea_inner, list_title_ideas_inner};
+    let conn = test_conn().unwrap();
+    let maze = make_series(&conn, "Maze");
+    add_title_ideas_inner(&conn, Some(maze), &["{series} level {number}".into()]).unwrap();
+    let idea = list_title_ideas_inner(&conn, Some(maze), None).unwrap()[0].id;
+    let make = |series: Option<i64>, title: &str, idea: Option<i64>| {
+        let input = ContentInput {
+            title: Some(title.into()),
+            description: Some("{title} | {series}\n{type} {number} {other}".into()),
+            tags: Some("{series}, fun".into()),
+            series_id: Some(series),
+            title_idea_id: idea,
+            ..Default::default()
+        };
+        get_content(&conn, insert_content(&conn, &input).unwrap()).unwrap()
+    };
+    make(None, "First", None);
+    let item = make(Some(maze), "", Some(idea));
+    assert_eq!(item.title, "Maze level 1");
+    assert_eq!(item.description, "Maze level 1 | Maze\nShort 1 {other}");
+    assert_eq!(item.tags, "Maze, fun");
+
+    // The filled-in title is still the one from the bank.
+    let text = ContentInput { notes: Some("x".into()), ..Default::default() };
+    update_content_inner(&conn, item.id, &text).unwrap();
+    add_used_title_idea_inner(&conn, maze, &item.title, Some(item.id)).unwrap();
+    assert!(free_titles(&conn, maze).is_empty());
+    assert_eq!(list_title_ideas_inner(&conn, Some(maze), None).unwrap().len(), 1);
+
+    // What is missing waits for the save that adds it.
+    let bare = make(None, "", None);
+    assert_eq!(bare.description, "{title} | {series}\nShort 3 {other}");
+    let named = ContentInput {
+        title: Some("Named".into()),
+        series_id: Some(Some(maze)),
+        ..Default::default()
+    };
+    let named = update_content_inner(&conn, bare.id, &named).unwrap();
+    assert_eq!(named.description, "Named | Maze\nShort 3 {other}");
+}
+
+#[test]
+fn reminders_come_once_the_time_is_near() {
+    use crate::commands::settings::{put_value, set_password_inner};
+    use crate::reminders::{due_soon, wording};
+    let conn = test_conn().unwrap();
+    let make = |title: &str, date: &str, time: &str, status: &str| {
+        let input = ContentInput {
+            title: Some(title.into()),
+            planned_date: Some(Some(date.into())),
+            planned_time: Some(Some(time.into())),
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        insert_content(&conn, &input).unwrap();
+    };
+    make("Late", "2026-03-01", "22:00", "pending");
+    make("Soon", "2026-03-01", "23:55", "ready");
+    make("After midnight", "2026-03-02", "00:20", "pending");
+    make("Already set", "2026-03-02", "00:10", "scheduled");
+    make("Later", "2026-03-02", "09:00", "pending");
+    let now = crate::util::parse_date("2026-03-01").unwrap().and_hms_opt(23, 30, 0).unwrap();
+    let names = |now| -> Vec<String> {
+        due_soon(&conn, now).unwrap().into_iter().map(|d| d.name).collect()
+    };
+    assert_eq!(names(now), ["Soon", "After midnight"]);
+    let due = due_soon(&conn, now).unwrap();
+    assert_eq!(wording(&due[..1], now), ("Upload due 11:55 PM".into(), "Soon".into()));
+    assert_eq!(wording(&due, now).1, "11:55 PM - Soon\ntomorrow, 12:20 AM - After midnight");
+
+    put_value(&conn, "notify_upcoming_minutes", "0").unwrap();
+    assert!(names(now).is_empty());
+    assert_eq!(names(now + chrono::Duration::minutes(25)), ["Soon"]);
+
+    put_value(&conn, "notify_upcoming_minutes", "60").unwrap();
+    set_password_inner(&conn, None, "hunter22").unwrap();
+    assert_eq!(names(now), ["Short 2", "Short 3"], "no titles on a locked channel");
+    put_value(&conn, "notifications_enabled", "false").unwrap();
+    assert!(names(now).is_empty());
+}

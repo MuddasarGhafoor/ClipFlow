@@ -66,11 +66,11 @@ pub fn join_tags(tags: &[String]) -> String {
     tags.join(", ")
 }
 
-/// Substitute `{placeholder}` tokens in a template body.
-#[allow(dead_code)]
+/// Substitute `{placeholder}` tokens in a template body. An empty value leaves
+/// its token standing.
 pub fn render_template(body: &str, vars: &[(&str, String)]) -> String {
     let mut out = body.to_string();
-    for (key, value) in vars {
+    for (key, value) in vars.iter().filter(|(_, value)| !value.trim().is_empty()) {
         out = out.replace(&format!("{{{key}}}"), value);
     }
     out

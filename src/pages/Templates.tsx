@@ -29,14 +29,14 @@ const KINDS: {
   {
     value: "description",
     label: "Description",
-    hint: "Plain paragraphs. Leave a marker like {number} where the episode number goes.",
+    hint: "Every item fills in its own {number}, {title}, {series}, {phase} and {type}.",
     placeholder:
       "Barricade Epic Moments — Episode {number}\n\nSubscribe for a new Short every day.\n\n#shorts #gaming",
   },
   {
     value: "tags",
     label: "Tags",
-    hint: "Words separated by commas.",
+    hint: "Words separated by commas. {series} and the other markers work here too.",
     placeholder: "gaming, shorts, barricade, mobile gaming",
   },
 ];

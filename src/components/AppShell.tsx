@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
   CalendarDays,
+  CloudUpload,
   CheckCircle2,
   Download,
   LayoutDashboard,
@@ -32,6 +33,12 @@ const NAV = [
     label: "Home",
     icon: LayoutDashboard,
     isActive: (path: string) => path === "/",
+  },
+  {
+    to: "/upload",
+    label: "Upload",
+    icon: CloudUpload,
+    isActive: (path: string) => path.startsWith("/upload"),
   },
   {
     to: "/calendar",

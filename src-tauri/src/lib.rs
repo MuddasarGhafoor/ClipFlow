@@ -3,6 +3,7 @@ mod commands;
 mod db;
 mod error;
 mod models;
+mod reminders;
 #[cfg(test)]
 mod tests;
 mod util;
@@ -47,6 +48,7 @@ pub fn run() {
 
             app.manage(database);
             app.manage(channels);
+            reminders::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

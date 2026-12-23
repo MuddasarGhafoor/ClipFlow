@@ -11,6 +11,7 @@ import type {
   ContentType,
 } from "../lib/types";
 import {
+  FILL_HINT,
   LIMITS,
   STATUS_META,
   STATUS_ORDER,
@@ -20,6 +21,8 @@ import {
   splitTags,
 } from "../lib/utils";
 import { DetailBlock, DetailCard, DetailRow, DetailTags } from "./Detail";
+import { Dropdown, withNone } from "./Dropdown";
+import { STATUS_OPTIONS } from "./StatusSelect";
 import { SlotPicker, TemplatePicker, TitleBankPicker } from "./pickers";
 import {
   Badge,
@@ -29,7 +32,6 @@ import {
   Input,
   Modal,
   Segmented,
-  Select,
   Textarea,
 } from "./ui";
 
@@ -149,7 +151,7 @@ export function ContentEditor({
       // A title typed by hand joins the series bank, already spent.
       if (draft.seriesId && draft.title.trim() && claimedIdea === null) {
         await api
-          .addUsedTitleIdea(draft.seriesId, draft.title.trim(), saved.id)
+          .addUsedTitleIdea(draft.seriesId, saved.title, saved.id)
           .catch(() => undefined);
       }
       return saved;
@@ -231,69 +233,39 @@ export function ContentEditor({
               />
             </Field>
             <Field label="Status">
-              <Select
+              <Dropdown<ContentStatus>
                 value={draft.status}
-                onChange={(e) => set("status", e.target.value as ContentStatus)}
-              >
-                {STATUS_ORDER.map((s) => (
-                  <option key={s} value={s}>
-                    {STATUS_META[s].label}
-                  </option>
-                ))}
-              </Select>
+                onChange={(v) => set("status", v)}
+                options={STATUS_OPTIONS}
+              />
             </Field>
           </div>
 
           <div className="grid grid-cols-3 gap-3">
             <Field label="Phase">
-              <Select
-                value={draft.phaseId ?? ""}
-                onChange={(e) =>
-                  set("phaseId", e.target.value === "" ? null : Number(e.target.value))
-                }
-              >
-                <option value="">No phase</option>
-                {phases?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </Select>
+              <Dropdown<number | null>
+                value={draft.phaseId}
+                onChange={(v) => set("phaseId", v)}
+                options={withNone("No phase", (phases ?? []).map((r) => ({ value: r.id, label: r.name })))}
+              />
             </Field>
             <Field label="Series">
-              <Select
-                value={draft.seriesId ?? ""}
-                onChange={(e) => {
-                  set("seriesId", e.target.value === "" ? null : Number(e.target.value));
+              <Dropdown<number | null>
+                value={draft.seriesId}
+                onChange={(v) => {
+                  set("seriesId", v);
                   // A title picked from one series' bank is just text in another.
                   setClaimedIdea(null);
                 }}
-              >
-                <option value="">No series</option>
-                {seriesList?.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </Select>
+                options={withNone("No series", (seriesList ?? []).map((r) => ({ value: r.id, label: r.name })))}
+              />
             </Field>
             <Field label="Playlist">
-              <Select
-                value={draft.playlistId ?? ""}
-                onChange={(e) =>
-                  set(
-                    "playlistId",
-                    e.target.value === "" ? null : Number(e.target.value),
-                  )
-                }
-              >
-                <option value="">No playlist</option>
-                {playlists?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </Select>
+              <Dropdown<number | null>
+                value={draft.playlistId}
+                onChange={(v) => set("playlistId", v)}
+                options={withNone("No playlist", (playlists ?? []).map((r) => ({ value: r.id, label: r.title })))}
+              />
             </Field>
           </div>
 
@@ -331,7 +303,10 @@ export function ContentEditor({
           </Field>
 
           {/* ---------------------------------------------- description */}
-          <Field label="Description" hint={`${draft.description.length}/${LIMITS.description}`}>
+          <Field
+            label="Description"
+            hint={`${draft.description.length}/${LIMITS.description} · ${FILL_HINT}`}
+          >
             <div className="flex gap-1.5">
               <Textarea
                 rows={6}

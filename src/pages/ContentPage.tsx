@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
+  Copy,
   Eye,
   Pencil,
   Plus,
@@ -13,14 +14,15 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { TopBar } from "../components/AppShell";
+import { BulkBar } from "../components/BulkBar";
 import { ContentEditor, ContentViewer } from "../components/ContentEditor";
 import { ContentTableHeader, ContentTableRow } from "../components/ContentTable";
 import { SectionToolbar } from "../components/SectionToolbar";
-import { StatusSelect } from "../components/StatusSelect";
+import { StatusMenu, StatusSelect } from "../components/StatusSelect";
 import {
-  Badge,
   Button,
   Card,
+  Checkbox,
   ConfirmDialog,
   EmptyState,
   Loading,
@@ -36,7 +38,6 @@ import type {
 } from "../lib/types";
 import {
   LIVE_STATUSES,
-  STATUS_META,
   TYPE_META,
   cn,
   formatDate,
@@ -57,12 +58,14 @@ function RowActions({
   item,
   onView,
   onEdit,
+  onDuplicate,
   onArchive,
   onDelete,
 }: {
   item: Content;
   onView: () => void;
   onEdit: () => void;
+  onDuplicate: () => void;
   onArchive: () => void;
   onDelete: () => void;
 }) {
@@ -73,6 +76,9 @@ function RowActions({
       </Button>
       <Button size="icon" variant="ghost" title="Edit" onClick={onEdit}>
         <Pencil size={13} />
+      </Button>
+      <Button size="icon" variant="ghost" title="Duplicate" onClick={onDuplicate}>
+        <Copy size={13} />
       </Button>
       <Button
         size="icon"
@@ -111,18 +117,30 @@ function CardLine({ label, value }: { label: string; value: string }) {
 
 function ContentCard({
   item,
+  selected,
+  onSelect,
   ...actions
 }: {
   item: Content;
+  selected: boolean;
+  onSelect: (value: boolean) => void;
   onView: () => void;
   onEdit: () => void;
+  onDuplicate: () => void;
   onArchive: () => void;
   onDelete: () => void;
 }) {
   return (
-    <Card className={cn("flex flex-col overflow-hidden", item.archived && "opacity-60")}>
+    <Card
+      className={cn(
+        "flex flex-col overflow-hidden",
+        item.archived && "opacity-60",
+        selected && "border-accent",
+      )}
+    >
       <div className="flex flex-1 flex-col gap-2 p-4">
         <div className="flex items-center gap-2">
+          <Checkbox checked={selected} onChange={onSelect} />
           <span className="shrink-0 text-[11px] font-semibold tabular-nums text-fg-muted">
             {TYPE_META[item.contentType].short}
             {item.contentNumber}
@@ -159,9 +177,7 @@ function ContentCard({
 
       {/* Status sits with the actions — the last thing read before acting. */}
       <div className="flex items-center gap-2 border-t border-border px-3 py-2">
-        <Badge color={STATUS_META[item.status].color}>
-          {STATUS_META[item.status].label}
-        </Badge>
+        <StatusMenu item={item} badge />
         <div className="flex-1" />
         <RowActions item={item} {...actions} />
       </div>
@@ -217,6 +233,19 @@ export default function ContentPage({ embedded }: { embedded?: boolean } = {}) {
 
   const items = data?.items ?? [];
 
+  // Only what is on screen counts as ticked, so a filter can never hide items
+  // from the person about to change them.
+  const [ticked, setTicked] = useState<Set<number>>(new Set());
+  const selected = items.filter((i) => ticked.has(i.id));
+  const tick = (id: number) => (on: boolean) =>
+    setTicked((old) => {
+      const next = new Set(old);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  useEffect(() => setTicked(new Set()), [filter]);
+
   // Deep links from search and the other Library tabs.
   useEffect(() => {
     const q = searchParams.get("q");
@@ -267,6 +296,17 @@ export default function ContentPage({ embedded }: { embedded?: boolean } = {}) {
     onError: (err) => notify(errorMessage(err), "error"),
   });
 
+  const duplicate = useMutation({
+    mutationFn: (id: number) => api.duplicateContent([id]),
+    onSuccess: ([copy]) => {
+      queryClient.invalidateQueries();
+      notify("Duplicated, pick a slot for it", "success");
+      setEditing(copy);
+      setEditorOpen(true);
+    },
+    onError: (err) => notify(errorMessage(err), "error"),
+  });
+
   const openNew = () => {
     setEditing(null);
     setEditorOpen(true);
@@ -278,6 +318,7 @@ export default function ContentPage({ embedded }: { embedded?: boolean } = {}) {
       setEditing(item);
       setEditorOpen(true);
     },
+    onDuplicate: () => duplicate.mutate(item.id),
     onArchive: () => archive.mutate({ id: item.id, archived: !item.archived }),
     onDelete: () => setConfirmDelete(item),
   });
@@ -366,6 +407,10 @@ export default function ContentPage({ embedded }: { embedded?: boolean } = {}) {
           </div>
         )}
 
+        {selected.length > 0 && (
+          <BulkBar items={selected} onClear={() => setTicked(new Set())} />
+        )}
+
         <div className="min-h-0 flex-1 overflow-y-auto">
           {isLoading ? (
             <Loading />
@@ -388,12 +433,22 @@ export default function ContentPage({ embedded }: { embedded?: boolean } = {}) {
           ) : view === "grid" ? (
             <div className="grid grid-cols-4 gap-3 pb-1">
               {items.map((item) => (
-                <ContentCard key={item.id} item={item} {...handlers(item)} />
+                <ContentCard
+                  key={item.id}
+                  item={item}
+                  selected={ticked.has(item.id)}
+                  onSelect={tick(item.id)}
+                  {...handlers(item)}
+                />
               ))}
             </div>
           ) : (
             <Card className="overflow-hidden">
-              <ContentTableHeader actions />
+              <ContentTableHeader
+                actions
+                selected={selected.length === items.length}
+                onSelect={(on) => setTicked(new Set(on ? items.map((i) => i.id) : []))}
+              />
               {items.map((item) => {
                 const actions = handlers(item);
                 return (
@@ -401,6 +456,8 @@ export default function ContentPage({ embedded }: { embedded?: boolean } = {}) {
                     key={item.id}
                     item={item}
                     numberKind="content"
+                    selected={ticked.has(item.id)}
+                    onSelect={tick(item.id)}
                     onOpen={actions.onView}
                     actions={<RowActions item={item} {...actions} />}
                   />

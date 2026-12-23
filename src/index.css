@@ -112,16 +112,6 @@ body {
   background: var(--fg-subtle);
 }
 
-input[type="date"]::-webkit-calendar-picker-indicator,
-input[type="time"]::-webkit-calendar-picker-indicator {
-  filter: invert(var(--picker-invert, 0));
-  cursor: pointer;
-}
-.dark input[type="date"],
-.dark input[type="time"] {
-  --picker-invert: 1;
-}
-
 @keyframes cf-fade-in {
   from {
     opacity: 0;

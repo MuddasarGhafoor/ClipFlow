@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Eye } from "lucide-react";
+import { CloudUpload, Eye } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -14,6 +14,7 @@ import {
 
 import { TopBar } from "../components/AppShell";
 import { ContentEditor, ContentViewer } from "../components/ContentEditor";
+import { StatusMenu } from "../components/StatusSelect";
 import { Badge, Button, Card, EmptyState, Loading } from "../components/ui";
 import { api } from "../lib/api";
 import type { Content, DashboardStats } from "../lib/types";
@@ -123,14 +124,8 @@ function TodayRow({ item, onView }: { item: Content; onView: () => void }) {
       <span className="w-32 shrink-0 truncate text-[11px] text-fg-subtle">
         {item.playlistTitle ?? "—"}
       </span>
-      <span className="flex w-24 shrink-0 items-center gap-1.5">
-        <span
-          className="h-1.5 w-1.5 shrink-0 rounded-full"
-          style={{ background: STATUS_META[item.status].color }}
-        />
-        <span className="truncate text-[11px] text-fg-muted">
-          {STATUS_META[item.status].label}
-        </span>
+      <span className="w-24 shrink-0">
+        <StatusMenu item={item} />
       </span>
       <span className="w-20 shrink-0 text-right text-[11px] tabular-nums text-fg-muted">
         {formatTime(item.plannedTime)}
@@ -334,12 +329,21 @@ export default function Home() {
                       )}%`
                 }
                 action={
-                  <Link
-                    to="/library/content"
-                    className="shrink-0 text-[12px] font-medium text-accent"
-                  >
-                    All content →
-                  </Link>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <Link
+                      to="/library/content"
+                      className="text-[12px] font-medium text-accent"
+                    >
+                      All content →
+                    </Link>
+                    {data.overdue + data.todayTotal - data.todayDone > 0 && (
+                      <Link to="/upload">
+                        <Button variant="primary" size="sm">
+                          <CloudUpload size={13} /> Start uploading
+                        </Button>
+                      </Link>
+                    )}
+                  </div>
                 }
               >
                 {data.today.length === 0 ? (

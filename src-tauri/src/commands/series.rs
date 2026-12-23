@@ -338,6 +338,17 @@ pub fn add_used_title_idea_inner(
     if text.is_empty() {
         return Ok(());
     }
+    // The title it took from this bank may read differently once its number is
+    // filled in. That is still the same title.
+    let has_one: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM title_ideas
+                         WHERE series_id = ?1 AND used_by_content_id = ?2)",
+        params![series_id, content_id],
+        |r| r.get(0),
+    )?;
+    if has_one {
+        return Ok(());
+    }
     let existing: Option<(i64, Option<i64>)> = conn
         .query_row(
             "SELECT id, used_by_content_id FROM title_ideas

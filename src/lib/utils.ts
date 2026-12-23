@@ -194,6 +194,10 @@ export function splitTags(raw: string): string[] {
 }
 
 /** YouTube caps descriptions at 5000 and the tag field at 500 characters. */
+/** Markers the backend swaps for an item's own details on save. */
+export const FILL_HINT =
+  "{number}, {title}, {series}, {phase} and {type} are filled in when you save.";
+
 export const LIMITS = { title: 100, description: 5000, tags: 500 };
 
 export function downloadFileName(prefix: string, ext: string) {

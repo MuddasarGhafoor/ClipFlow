@@ -8,7 +8,7 @@ use crate::error::{AppError, Result};
 use crate::models::{
     BulkContentItem, BulkPatch, CalendarDay, Content, ContentFilter, ContentInput, ContentPage,
 };
-use crate::util::{now_iso, parse_date, parse_time, split_tags, today_str};
+use crate::util::{fmt_date, now_iso, parse_date, parse_time, render_template, split_tags, today_str};
 use crate::with_conn;
 
 pub const CONTENT_TYPES: [&str; 2] = ["short", "video"];
@@ -116,26 +116,44 @@ fn number_taken(conn: &Connection, content_type: &str, number: i64, except: Opti
 
 // -------------------------------------------------------------- templates
 
-/// Placeholder values for template bodies. Templates are a reference bank
-/// today and nothing applies them automatically, but bodies still carry
-/// `{number}` and `{series}` — this is what will fill them in.
-#[allow(dead_code)]
-pub fn template_vars(
-    number: i64,
+/// Fill in the `{number}`, `{title}`, `{series}`, `{phase}` and `{type}` an
+/// item's texts still carry. In a series the number is the one it has there.
+/// Whatever the item does not have yet stays as it is, and is filled in by the
+/// save that adds it.
+#[allow(clippy::too_many_arguments)]
+fn fill_in(
+    conn: &Connection,
+    title: &mut String,
+    description: &mut String,
+    tags: &mut String,
     content_type: &str,
-    title: &str,
-    date: &str,
-    phase: &str,
-    series: &str,
-) -> Vec<(&'static str, String)> {
-    vec![
-        ("number", number.to_string()),
-        ("type", content_type.to_string()),
-        ("title", title.to_string()),
-        ("date", date.to_string()),
-        ("phase", phase.to_string()),
-        ("series", series.to_string()),
-    ]
+    content_number: i64,
+    series: Option<i64>,
+    series_number: Option<i64>,
+    phase: Option<i64>,
+) -> Result<()> {
+    if ![&*title, &*description, &*tags].iter().any(|t| t.contains('{')) {
+        return Ok(());
+    }
+    let name = |table: &str, id: Option<i64>| -> Result<String> {
+        let sql = format!("SELECT name FROM {table} WHERE id = ?1");
+        Ok(conn
+            .query_row(&sql, [id], |r| r.get(0))
+            .optional()?
+            .unwrap_or_default())
+    };
+    let kind = if content_type == "video" { "Video" } else { "Short" };
+    let mut vars = vec![
+        ("number", series_number.unwrap_or(content_number).to_string()),
+        ("series", name("series", series)?),
+        ("phase", name("phases", phase)?),
+        ("type", kind.to_string()),
+    ];
+    *title = render_template(title, &vars);
+    vars.push(("title", title.clone()));
+    *description = render_template(description, &vars);
+    *tags = render_template(tags, &vars);
+    Ok(())
 }
 
 // ----------------------------------------------------------------- reads
@@ -325,8 +343,8 @@ pub fn insert_content(conn: &Connection, input: &ContentInput) -> Result<i64> {
     let phase_id = input.phase_id.flatten();
     let series_id = input.series_id.flatten();
     let mut title = input.title.clone().unwrap_or_default();
-    let description = input.description.clone().unwrap_or_default();
-    let tags = input.tags.clone().unwrap_or_default();
+    let mut description = input.description.clone().unwrap_or_default();
+    let mut tags = input.tags.clone().unwrap_or_default();
 
     // A series item always gets the next free number in that series.
     let series_number = match input.series_number.flatten() {
@@ -350,6 +368,18 @@ pub fn insert_content(conn: &Connection, input: &ContentInput) -> Result<i64> {
             }
         }
     }
+
+    fill_in(
+        conn,
+        &mut title,
+        &mut description,
+        &mut tags,
+        &content_type,
+        number,
+        series_id,
+        series_number,
+        phase_id,
+    )?;
 
     let now = now_iso();
     conn.execute(
@@ -485,6 +515,15 @@ pub fn update_content(db: State<Db>, id: i64, input: ContentInput) -> Result<Con
 /// The body of [`update_content`], split out so tests can reach it without a
 /// Tauri `State`. Every field is optional: anything omitted keeps its value.
 pub fn update_content_inner(conn: &Connection, id: i64, input: &ContentInput) -> Result<Content> {
+    let tx = conn.unchecked_transaction()?;
+    apply_update(&tx, id, input)?;
+    log(&tx, "content", Some(id), "update", "");
+    tx.commit()?;
+    get_content(conn, id)
+}
+
+/// The edit itself, for the caller to wrap in a transaction.
+fn apply_update(conn: &Connection, id: i64, input: &ContentInput) -> Result<()> {
     validate_common(input)?;
     let existing = get_content(conn, id)?;
 
@@ -516,7 +555,7 @@ pub fn update_content_inner(conn: &Connection, id: i64, input: &ContentInput) ->
         };
     }
 
-    let tags_raw = opt!(input.tags, existing.tags.clone());
+    let mut tags_raw = opt!(input.tags, existing.tags.clone());
     let status = opt!(input.status, existing.status.clone());
 
     // Moving an item into a series (or into a different one) earns it a number there.
@@ -540,16 +579,34 @@ pub fn update_content_inner(conn: &Connection, id: i64, input: &ContentInput) ->
                 && !crate::commands::DONE_STATUSES.contains(&existing.status.as_str());
             if becoming_done && existing.uploaded_at.is_none() {
                 Some(now_iso())
+            } else if crate::commands::OPEN_STATUSES.contains(&status.as_str()) {
+                // Set back to pending or ready: it was not uploaded after all.
+                None
             } else {
                 existing.uploaded_at.clone()
             }
         }
     };
 
-    let title = opt!(input.title, existing.title.clone());
+    let phase_id = match input.phase_id {
+        Some(v) => v,
+        None => existing.phase_id,
+    };
+    let mut title = opt!(input.title, existing.title.clone());
+    let mut description = opt!(input.description, existing.description.clone());
+    fill_in(
+        conn,
+        &mut title,
+        &mut description,
+        &mut tags_raw,
+        &content_type,
+        content_number,
+        series_id,
+        series_number,
+        phase_id,
+    )?;
 
-    let tx = conn.unchecked_transaction()?;
-    tx.execute(
+    conn.execute(
         "UPDATE content SET
             content_number = ?2, content_type = ?3, title = ?4, description = ?5, tags = ?6,
             phase_id = ?7, playlist_id = ?8, status = ?9,
@@ -562,12 +619,9 @@ pub fn update_content_inner(conn: &Connection, id: i64, input: &ContentInput) ->
             content_number,
             content_type,
             title,
-            opt!(input.description, existing.description.clone()),
+            description,
             crate::util::join_tags(&split_tags(&tags_raw)),
-            match input.phase_id {
-                Some(v) => v,
-                None => existing.phase_id,
-            },
+            phase_id,
             match input.playlist_id {
                 Some(v) => v,
                 None => existing.playlist_id,
@@ -590,13 +644,17 @@ pub fn update_content_inner(conn: &Connection, id: i64, input: &ContentInput) ->
             now_iso()
         ],
     )?;
-    crate::commands::series::release_outdated_ideas(&tx, id, series_id, &title, input.title_idea_id)?;
-    if let Some(idea_id) = input.title_idea_id {
-        crate::commands::series::set_idea_used(&tx, idea_id, Some(id))?;
+    if title != existing.title
+        || series_id != existing.series_id
+        || input.title_idea_id.is_some()
+    {
+        let claimed = input.title_idea_id;
+        crate::commands::series::release_outdated_ideas(conn, id, series_id, &title, claimed)?;
     }
-    log(&tx, "content", Some(id), "update", "");
-    tx.commit()?;
-    get_content(conn, id)
+    if let Some(idea_id) = input.title_idea_id {
+        crate::commands::series::set_idea_used(conn, idea_id, Some(id))?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -617,106 +675,81 @@ pub fn delete_content(db: State<Db>, ids: Vec<i64>) -> Result<i64> {
 #[tauri::command]
 pub fn duplicate_content(db: State<Db>, ids: Vec<i64>) -> Result<Vec<Content>> {
     let conn = with_conn!(db);
+    duplicate_content_inner(&conn, &ids)
+}
+
+/// Copies start as pending and without a slot, because the original already
+/// sits in its own.
+pub fn duplicate_content_inner(conn: &Connection, ids: &[i64]) -> Result<Vec<Content>> {
+    let tx = conn.unchecked_transaction()?;
     let mut out = Vec::new();
     for id in ids {
-        let src = get_content(&conn, id)?;
+        let src = get_content(&tx, *id)?;
         let input = ContentInput {
-            content_type: Some(src.content_type.clone()),
-            title: Some(src.title.clone()),
-            description: Some(src.description.clone()),
-            tags: Some(src.tags.clone()),
+            content_type: Some(src.content_type),
+            title: Some(src.title),
+            description: Some(src.description),
+            tags: Some(src.tags),
             phase_id: Some(src.phase_id),
             playlist_id: Some(src.playlist_id),
             status: Some("pending".into()),
-            planned_date: Some(src.planned_date.clone()),
-            planned_time: Some(src.planned_time.clone()),
-            notes: Some(src.notes.clone()),
+            notes: Some(src.notes),
             series_id: Some(src.series_id),
             ..Default::default()
         };
-        let new_id = insert_content(&conn, &input)?;
-        out.push(get_content(&conn, new_id)?);
+        let new_id = insert_content(&tx, &input)?;
+        out.push(get_content(&tx, new_id)?);
     }
-    log(&conn, "content", None, "duplicate", &format!("{}", out.len()));
+    log(&tx, "content", None, "duplicate", &format!("{}", out.len()));
+    tx.commit()?;
     Ok(out)
 }
 
 #[tauri::command]
 pub fn bulk_update_content(db: State<Db>, ids: Vec<i64>, patch: BulkPatch) -> Result<i64> {
-    if ids.is_empty() {
-        return Ok(0);
-    }
-    if let Some(s) = &patch.status {
-        validate_one_of(s, &ALL_STATUSES, "status")?;
-    }
-    if let Some(Some(d)) = &patch.planned_date {
-        parse_date(d)?;
-    }
-    if let Some(Some(t)) = &patch.planned_time {
-        parse_time(t)?;
-    }
+    let conn = with_conn!(db);
+    bulk_update_content_inner(&conn, &ids, &patch)
+}
 
-    let mut conn = with_conn!(db);
-    let tx = conn.transaction()?;
-    let now = now_iso();
-    let mut touched = 0i64;
-
-    for id in &ids {
-        let mut sets: Vec<String> = Vec::new();
-        let mut args: Vec<Box<dyn ToSql>> = Vec::new();
-
-        if let Some(v) = &patch.status {
-            sets.push("status = ?".into());
-            args.push(Box::new(v.clone()));
-            if crate::commands::DONE_STATUSES.contains(&v.as_str()) {
-                sets.push("uploaded_at = COALESCE(uploaded_at, ?)".into());
-                args.push(Box::new(now.clone()));
-            }
-        }
-        if let Some(v) = patch.phase_id {
-            sets.push("phase_id = ?".into());
-            args.push(Box::new(v));
-        }
-        if let Some(v) = patch.playlist_id {
-            sets.push("playlist_id = ?".into());
-            args.push(Box::new(v));
-        }
-        if let Some(v) = patch.series_id {
-            sets.push("series_id = ?".into());
-            args.push(Box::new(v));
-        }
-        if let Some(v) = &patch.planned_date {
-            sets.push("planned_date = ?".into());
-            args.push(Box::new(v.clone()));
-        }
-        if let Some(v) = &patch.planned_time {
-            sets.push("planned_time = ?".into());
-            args.push(Box::new(v.clone()));
-        }
-        if let Some(v) = patch.archived {
-            sets.push("archived = ?".into());
-            args.push(Box::new(v as i64));
-        }
+/// The same edit on many items, all of them or none.
+pub fn bulk_update_content_inner(
+    conn: &Connection,
+    ids: &[i64],
+    patch: &BulkPatch,
+) -> Result<i64> {
+    let tx = conn.unchecked_transaction()?;
+    for id in ids {
+        let mut planned_date = patch.planned_date.clone();
         if let Some(days) = patch.shift_days {
-            sets.push("planned_date = date(planned_date, ?)".into());
-            args.push(Box::new(format!("{days} days")));
+            let from = match planned_date {
+                Some(date) => date,
+                None => get_content(&tx, *id)?.planned_date,
+            };
+            planned_date = Some(match from.filter(|d| !d.is_empty()) {
+                Some(date) => {
+                    let moved = chrono::Duration::try_days(days)
+                        .and_then(|d| parse_date(&date).ok()?.checked_add_signed(d))
+                        .ok_or_else(|| AppError::invalid("that is too many days"))?;
+                    Some(fmt_date(moved))
+                }
+                None => None,
+            });
         }
-        if sets.is_empty() {
-            continue;
-        }
-        sets.push("generated = 0".into());
-        sets.push("updated_at = ?".into());
-        args.push(Box::new(now.clone()));
-        args.push(Box::new(*id));
-
-        let sql = format!("UPDATE content SET {} WHERE id = ?", sets.join(", "));
-        let arg_refs: Vec<&dyn ToSql> = args.iter().map(|b| b.as_ref()).collect();
-        touched += tx.execute(&sql, arg_refs.as_slice())? as i64;
+        let input = ContentInput {
+            status: patch.status.clone(),
+            phase_id: patch.phase_id,
+            playlist_id: patch.playlist_id,
+            series_id: patch.series_id,
+            planned_date,
+            planned_time: patch.planned_time.clone(),
+            archived: patch.archived,
+            ..Default::default()
+        };
+        apply_update(&tx, *id, &input)?;
     }
-
-    log(&tx, "content", None, "bulk_update", &format!("{touched} item(s)"));
+    log(&tx, "content", None, "bulk_update", &format!("{} item(s)", ids.len()));
     tx.commit()?;
-    Ok(touched)
+    Ok(ids.len() as i64)
 }
 
 #[tauri::command]

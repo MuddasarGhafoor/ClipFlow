@@ -1,11 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { TopBar } from "../components/AppShell";
 import { ContentEditor, ContentViewer } from "../components/ContentEditor";
 import { Button, Card, EmptyState, Loading } from "../components/ui";
-import { api } from "../lib/api";
+import { api, errorMessage } from "../lib/api";
+import { useApp } from "../lib/app-context";
 import type { CalendarDay, Content } from "../lib/types";
 import {
   DONE_STATUSES,
@@ -33,6 +34,11 @@ function isDone(item: Content) {
   return DONE_STATUSES.includes(item.status);
 }
 
+/** What went out already keeps the day it went out on. */
+function canMove(item: Content) {
+  return item.status !== "published";
+}
+
 /** One dot per item, so a day reads as "how many, how far along" at a glance. */
 function DayDots({ items }: { items: Content[] }) {
   const shown = items.slice(0, 6);
@@ -55,7 +61,69 @@ function DayDots({ items }: { items: Content[] }) {
   );
 }
 
+interface Drag {
+  item: Content;
+  x: number;
+  y: number;
+  /** The day under the pointer. */
+  over: string | null;
+}
+
+/**
+ * Dragging with the pointer rather than the browser's own drag and drop, which
+ * the desktop window keeps for files. A press that barely moves stays a click.
+ */
+function useDayDrag(onDrop: (item: Content, date: string) => void) {
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const drop = useRef(onDrop);
+  drop.current = onDrop;
+  const stop = useRef<() => void>(() => undefined);
+  const dragged = useRef(false);
+  useEffect(() => () => stop.current(), []);
+
+  const start = (item: Content) => (e: React.PointerEvent) => {
+    dragged.current = false;
+    if (e.button !== 0) return;
+    const from = { x: e.clientX, y: e.clientY };
+    let over: string | null = null;
+
+    const move = (ev: PointerEvent) => {
+      if (!dragged.current && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 5) return;
+      dragged.current = true;
+      over =
+        document
+          .elementFromPoint(ev.clientX, ev.clientY)
+          ?.closest<HTMLElement>("[data-day]")?.dataset.day ?? null;
+      setDrag({ item, x: ev.clientX, y: ev.clientY, over });
+    };
+    const up = () => {
+      stop.current();
+      if (dragged.current && over && over !== item.plannedDate) drop.current(item, over);
+    };
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") stop.current();
+    };
+    stop.current = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", stop.current);
+      window.removeEventListener("keydown", key);
+      setDrag(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", stop.current);
+    window.addEventListener("keydown", key);
+  };
+
+  /** The click that ends a drag is not a click on the item. */
+  const wasDragged = () => dragged.current;
+  return { drag, start, wasDragged };
+}
+
 export default function CalendarPage() {
+  const queryClient = useQueryClient();
+  const { notify } = useApp();
   const [anchor, setAnchor] = useState(todayISO());
   const [selected, setSelected] = useState(todayISO());
   const [viewing, setViewing] = useState<Content | null>(null);
@@ -68,6 +136,32 @@ export default function CalendarPage() {
     queryKey: ["calendar", start, end],
     queryFn: () => api.calendarRange(start, end),
   });
+
+  const move = useMutation({
+    mutationFn: ({ item, date }: { item: Content; date: string }) =>
+      api.updateContent(item.id, { plannedDate: date }),
+    onSuccess: (_, { item, date }) => {
+      const clash = data
+        ?.find((d) => d.date === date)
+        ?.items.some(
+          (i) =>
+            i.contentType === item.contentType &&
+            i.plannedTime === item.plannedTime &&
+            i.status !== "cancelled",
+        );
+      queryClient.invalidateQueries();
+      notify(
+        clash
+          ? `Moved to ${formatDate(date)}, where ${formatTime(item.plannedTime)} was already taken`
+          : `Moved to ${formatDate(date)}`,
+        clash ? "info" : "success",
+      );
+    },
+    onError: (err) => notify(errorMessage(err), "error"),
+  });
+  const { drag, start: startDrag, wasDragged } = useDayDrag((item, date) =>
+    move.mutate({ item, date }),
+  );
 
   const anchorDate = fromISODate(anchor);
   const monthLabel = anchorDate.toLocaleDateString(undefined, {
@@ -147,11 +241,13 @@ export default function CalendarPage() {
                   return (
                     <button
                       key={day.date}
+                      data-day={day.date}
                       onClick={() => setSelected(day.date)}
                       className={cn(
                         "flex flex-col border-b border-r border-border p-2 text-left transition-colors",
                         !inMonth && "bg-surface-2/40",
                         isSelected ? "bg-accent-soft" : "hover:bg-surface-2",
+                        drag?.over === day.date && "outline-2 -outline-offset-2 outline-accent",
                       )}
                     >
                       {/* Date at the top, the day's work along the bottom edge —
@@ -211,8 +307,15 @@ export default function CalendarPage() {
                 selectedDay.items.map((item) => (
                   <button
                     key={item.id}
-                    onClick={() => setViewing(item)}
-                    className="flex w-full flex-col items-start gap-1 border-b border-border px-4 py-2.5 text-left last:border-0 hover:bg-surface-2"
+                    title={canMove(item) ? "Drag to another day to move it" : undefined}
+                    onPointerDown={canMove(item) ? startDrag(item) : undefined}
+                    onClick={() => {
+                      if (!canMove(item) || !wasDragged()) setViewing(item);
+                    }}
+                    className={cn(
+                      "flex w-full select-none flex-col items-start gap-1 border-b border-border px-4 py-2.5 text-left last:border-0 hover:bg-surface-2",
+                      drag?.item.id === item.id && "opacity-40",
+                    )}
                   >
                     <div className="flex w-full items-center gap-2">
                       <span className="text-[12px] font-medium tabular-nums">
@@ -244,6 +347,22 @@ export default function CalendarPage() {
           </Card>
         </div>
       </div>
+
+      {drag && (
+        <div
+          className="pointer-events-none fixed z-50 flex max-w-60 cursor-grabbing items-center gap-2 rounded-md border border-accent bg-elevated px-3 py-1.5 text-[12px] shadow-lg"
+          style={{ left: drag.x + 12, top: drag.y + 8 }}
+        >
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{ background: STATUS_META[drag.item.status].color }}
+          />
+          <span className="truncate">{drag.item.title || "Untitled"}</span>
+          {drag.over && (
+            <span className="shrink-0 text-fg-muted">{formatDate(drag.over)}</span>
+          )}
+        </div>
+      )}
 
       <ContentViewer
         item={viewing}

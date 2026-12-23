@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import { TopBar } from "../components/AppShell";
 import { ContentListModal } from "../components/ContentListModal";
 import { DetailBlock, DetailCard, DetailRow } from "../components/Detail";
+import { Dropdown } from "../components/Dropdown";
 import { SectionToolbar } from "../components/SectionToolbar";
 import {
   Badge,
@@ -31,7 +32,6 @@ import {
   Loading,
   Modal,
   ProgressBar,
-  Select,
   Textarea,
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
@@ -338,17 +338,13 @@ function TitleBankModal({
           </Button>
           <div className="flex-1" />
           <span className="text-[11px] text-fg-muted">Sort</span>
-          <Select
+          <Dropdown<BankSort>
+            size="sm"
+            className="w-36"
             value={sort}
-            onChange={(e) => setSort(e.target.value as BankSort)}
-            className="h-8 w-36"
-          >
-            {SORTS.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </Select>
+            onChange={setSort}
+            options={SORTS}
+          />
         </div>
 
         {adding && (
