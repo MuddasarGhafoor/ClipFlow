@@ -13,7 +13,7 @@ export type { NumberKind };
 /**
  * What belongs to one phase, series or playlist, shown in place rather than
  * sending you off to the Content tab and losing your spot. Same columns as the
- * Content list — only the leading number changes, counting within this
+ * Content list - only the leading number changes, counting within this
  * container instead of the whole channel. Any row opens the item.
  */
 export function ContentListModal({

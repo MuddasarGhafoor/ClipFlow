@@ -109,7 +109,7 @@ function CardLine({ label, value }: { label: string; value: string }) {
         {label}
       </span>
       <span className="min-w-0 flex-1 truncate" title={value || undefined}>
-        {value || <span className="text-fg-subtle">—</span>}
+        {value || <span className="text-fg-subtle">-</span>}
       </span>
     </div>
   );
@@ -175,10 +175,11 @@ function ContentCard({
         />
       </div>
 
-      {/* Status sits with the actions — the last thing read before acting. */}
-      <div className="flex items-center gap-2 border-t border-border px-3 py-2">
-        <StatusMenu item={item} badge />
-        <div className="flex-1" />
+      {/* Status sits with the actions - the last thing read before acting. */}
+      <div className="flex items-center justify-between gap-1 border-t border-border px-2.5 py-2">
+        <div className="shrink-0">
+          <StatusMenu item={item} badge />
+        </div>
         <RowActions item={item} {...actions} />
       </div>
     </Card>
@@ -421,7 +422,7 @@ export default function ContentPage({ embedded }: { embedded?: boolean } = {}) {
                 message={
                   showArchived
                     ? "Adjust the search and filters, or create something."
-                    : "Published and cancelled items are archived — tick “Show archived” to see them."
+                    : "Published and cancelled items are archived - tick “Show archived” to see them."
                 }
                 action={
                   <Button variant="primary" onClick={openNew}>

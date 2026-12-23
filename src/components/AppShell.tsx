@@ -17,6 +17,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
+import logo from "../assets/logo.svg";
 import { api } from "../lib/api";
 import { useApp } from "../lib/app-context";
 import { cn, STATUS_META, TYPE_META } from "../lib/utils";
@@ -24,7 +25,7 @@ import { ExportDialog } from "./ExportDialog";
 import { Button } from "./ui";
 
 /**
- * `isActive` matches on the path, so Library needs its own test — every
+ * `isActive` matches on the path, so Library needs its own test - every
  * `/library/<tab>` should keep the one nav item lit.
  */
 const NAV = [
@@ -98,13 +99,13 @@ export function Sidebar() {
     <aside className="flex w-48 shrink-0 flex-col border-r border-border bg-surface">
       <div className="flex h-12 items-center gap-2.5 border-b border-border px-3">
         <img
-          src="/app-icon.png"
+          src={logo}
           alt=""
           className="h-7 w-7 shrink-0 rounded-md"
         />
         <div className="min-w-0 leading-tight">
           <p className="text-[13px] font-semibold">ClipFlow</p>
-          {/* The channel you are inside — the app is otherwise identical. */}
+          {/* The channel you are inside - the app is otherwise identical. */}
           <p
             className="mt-1 truncate text-[10px] uppercase tracking-wide text-fg-subtle"
             title={channel?.name}
@@ -154,7 +155,7 @@ export function Sidebar() {
   );
 }
 
-/** Search with results attached under the field — never a floating panel. */
+/** Search with results attached under the field - never a floating panel. */
 export function GlobalSearch() {
   const [term, setTerm] = useState("");
   const [focused, setFocused] = useState(false);

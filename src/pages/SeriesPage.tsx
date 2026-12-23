@@ -279,7 +279,7 @@ function TitleBankModal({
       setBulk("");
       setAdding(false);
       notify(
-        n === 0 ? "No new titles — all were duplicates" : `Added ${n} title(s)`,
+        n === 0 ? "No new titles - all were duplicates" : `Added ${n} title(s)`,
         n === 0 ? "error" : "success",
       );
     },
@@ -327,7 +327,7 @@ function TitleBankModal({
     <Modal
       open={series !== null}
       onClose={onClose}
-      title={`Title bank — ${series?.name ?? ""}`}
+      title={`Title bank - ${series?.name ?? ""}`}
       subtitle={`${series?.ideasUnused ?? 0} unused of ${series?.ideasTotal ?? 0}`}
       width="max-w-2xl"
     >
@@ -360,7 +360,7 @@ function TitleBankModal({
             </Field>
             <div className="mt-2 flex items-center justify-between">
               <p className="text-[11px] text-fg-subtle">
-                {pending} title{pending === 1 ? "" : "s"} ready — added as unused
+                {pending} title{pending === 1 ? "" : "s"} ready - added as unused
               </p>
               <div className="flex gap-1.5">
                 <Button
@@ -411,7 +411,7 @@ function TitleBankModal({
         )}
 
         <p className="text-[11px] text-fg-subtle">
-          The dot shows whether a title has been used — green is free, red is taken.
+          The dot shows whether a title has been used - green is free, red is taken.
           It follows the content that claimed it, so nothing needs setting here.
         </p>
       </div>
@@ -668,7 +668,7 @@ export default function SeriesPage({ embedded }: { embedded?: boolean }) {
       invalidate();
       queryClient.invalidateQueries({ queryKey: ["content"] });
       setConfirmDelete(null);
-      notify("Series deleted — its content was kept", "success");
+      notify("Series deleted - its content was kept", "success");
     },
     onError: (err) => notify(errorMessage(err), "error"),
   });

@@ -13,7 +13,7 @@ use crate::with_conn;
 
 pub const CONTENT_TYPES: [&str; 2] = ["short", "video"];
 
-/// Position within a phase or playlist is not stored — it is counted in date
+/// Position within a phase or playlist is not stored - it is counted in date
 /// order each time, so moving an item never leaves a gap behind.
 const SELECT_CONTENT: &str = "SELECT c.*,
         p.name  AS phase_name,
@@ -443,7 +443,7 @@ pub fn create_content(db: State<Db>, input: ContentInput) -> Result<Content> {
     get_content(&conn, id)
 }
 
-/// Create a whole batch in one transaction — what the phase's bulk form
+/// Create a whole batch in one transaction - what the phase's bulk form
 /// submits. Numbering, series numbers and claimed title ideas all go through
 /// the same path a single create does, so a batch is indistinguishable from
 /// the items being added one at a time.

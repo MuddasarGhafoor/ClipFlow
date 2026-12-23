@@ -21,7 +21,7 @@ pub struct Db {
 }
 
 impl Db {
-    /// A closed handle — no channel chosen yet.
+    /// A closed handle - no channel chosen yet.
     pub fn closed() -> Result<Self> {
         Ok(Db {
             conn: Mutex::new(Connection::open_in_memory()?),
@@ -58,7 +58,7 @@ impl Db {
         Ok(())
     }
 
-    /// Let go of the current channel — the picker is showing again.
+    /// Let go of the current channel - the picker is showing again.
     pub fn detach(&self) -> Result<()> {
         self.open.store(false, Ordering::SeqCst);
         let mut guard = self
@@ -85,7 +85,7 @@ impl Db {
 }
 
 /// Open a database file with the app's pragmas and bring its schema up to
-/// date. Restoring a backup goes through here too — an old backup must be
+/// date. Restoring a backup goes through here too - an old backup must be
 /// migrated on the way in, or the app would run against a stale schema.
 pub fn open_connection(path: &Path) -> Result<Connection> {
     if let Some(parent) = path.parent() {
@@ -115,7 +115,7 @@ macro_rules! with_conn {
     ($db:expr) => {{
         if !$db.is_open() {
             return Err($crate::error::AppError::invalid(
-                "no channel is open — pick one first",
+                "no channel is open - pick one first",
             ));
         }
         $db.conn
@@ -617,7 +617,7 @@ mod migration_tests {
     }
 
     /// Templates end up as description and tags only, carrying nothing but a
-    /// name, a kind and a body. 'content' and 'title' templates are dropped —
+    /// name, a kind and a body. 'content' and 'title' templates are dropped -
     /// the first has no home, the second belongs to a series' title bank.
     #[test]
     fn slimming_templates_keeps_descriptions_and_tags_only() {

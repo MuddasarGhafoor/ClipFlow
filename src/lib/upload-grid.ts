@@ -45,7 +45,7 @@ export function defaultTime(index: number): string {
 
 /**
  * Columns for the given per-day counts, keeping the times already chosen.
- * Shorts come first, then videos — the order the grid reads left to right.
+ * Shorts come first, then videos - the order the grid reads left to right.
  */
 export function buildColumns(
   shortsPerDay: number,
@@ -106,7 +106,7 @@ export function daysInRange(startDate: string, endDate: string): string[] {
   return Array.from({ length: span + 1 }, (_, i) => addDays(startDate, i));
 }
 
-/** "13:00=short" — always explicit, so nothing depends on matching by time. */
+/** "13:00=short" - always explicit, so nothing depends on matching by time. */
 const encodeEntry = (time: string, contentType: ContentType) => `${time}=${contentType}`;
 
 function parseEntry(entry: string): { time: string; contentType: ContentType | null } {
@@ -119,7 +119,7 @@ function parseEntry(entry: string): { time: string; contentType: ContentType | n
 
 /**
  * Turn the grid into exception days. Only days that differ from the default
- * — every column on, nothing extra — produce a row.
+ * - every column on, nothing extra - produce a row.
  */
 export function gridToOverrides(
   days: string[],

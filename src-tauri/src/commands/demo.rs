@@ -1,5 +1,5 @@
 //! Generates a self-contained demo dataset so every screen has something
-//! real to show. Everything here is invented — no personal channel data.
+//! real to show. Everything here is invented - no personal channel data.
 
 use tauri::State;
 
@@ -158,7 +158,7 @@ pub fn clear_all_inner(conn: &rusqlite::Connection) -> Result<()> {
     Ok(())
 }
 
-/// "Start empty" leaves a bare database — there are no starter templates to
+/// "Start empty" leaves a bare database - there are no starter templates to
 /// put back, the bank is yours to fill.
 #[tauri::command]
 pub fn clear_all_data(db: State<Db>) -> Result<()> {
@@ -168,7 +168,7 @@ pub fn clear_all_data(db: State<Db>) -> Result<()> {
     Ok(())
 }
 
-/// Test fixture only — deliberately not exposed as a command, so demo
+/// Test fixture only - deliberately not exposed as a command, so demo
 /// content can never land in a real database.
 #[cfg(test)]
 pub fn seed_demo_inner(conn: &mut rusqlite::Connection, reset: bool) -> Result<DemoSummary> {
@@ -197,7 +197,7 @@ pub fn seed_demo_inner(conn: &mut rusqlite::Connection, reset: bool) -> Result<D
         conn,
         "Full Playthroughs",
         "Complete start-to-finish runs of every game on the channel.",
-        "Long-form only — nothing under ten minutes.",
+        "Long-form only - nothing under ten minutes.",
         "#059669",
         2,
     )?;
@@ -288,29 +288,29 @@ pub fn seed_demo_inner(conn: &mut rusqlite::Connection, reset: bool) -> Result<D
     let t = today();
     let phase_plan: [(&str, &str, i64, i64, &str); 4] = [
         (
-            "Phase 01 — Launch",
+            "Phase 01 - Launch",
             "The first two weeks: two Shorts a day while the channel found its feet.",
             -45,
             -29,
             "#6366f1",
         ),
         (
-            "Phase 02 — Daily Shorts",
+            "Phase 02 - Daily Shorts",
             "Three a day, every day, plus a Sunday long-form video.",
             -28,
             -14,
             "#0ea5e9",
         ),
         (
-            "Phase 03 — Current Run",
+            "Phase 03 - Current Run",
             "The phase running now: two puzzle Shorts, one arcade Short and a weekly video.",
             -13,
             14,
             "#059669",
         ),
         (
-            "Phase 04 — Scale Up",
-            "Next month's plan — nothing generated yet.",
+            "Phase 04 - Scale Up",
+            "Next month's plan - nothing generated yet.",
             15,
             42,
             "#d97706",
@@ -422,7 +422,7 @@ pub fn seed_demo_inner(conn: &mut rusqlite::Connection, reset: bool) -> Result<D
         };
 
         // The running phase launched with a single evening upload, the way a
-        // real phase often starts mid-day — this is what exception days are for.
+        // real phase often starts mid-day - this is what exception days are for.
         if i == 2 {
             input.notes = "Keep two days of buffer ready before the weekend.".into();
             input.overrides = vec![
@@ -517,7 +517,7 @@ pub fn seed_demo_inner(conn: &mut rusqlite::Connection, reset: bool) -> Result<D
                  ?7, '20:00', '', 'Record the last three levels again.', 0, ?8, ?8)",
         params![
             crate::commands::content::next_number(conn, "video")?,
-            "I Completed Every Level — Full Playthrough",
+            "I Completed Every Level - Full Playthrough",
             "Complete playthrough covering every level from start to finish.\n\n#gaming #fullgameplay",
             "full gameplay, playthrough, gaming, all levels",
             phase_ids[2],

@@ -25,7 +25,7 @@ const FORMATS = [
     format: "pdf",
     label: "PDF (.pdf)",
     ext: "pdf",
-    hint: "Laid out in colour — tables, progress bars and status pills. For reading and sharing.",
+    hint: "Laid out in colour - tables, progress bars and status pills. For reading and sharing.",
   },
   {
     format: "csv",
@@ -37,7 +37,7 @@ const FORMATS = [
     format: "tsv",
     label: "Tab separated (.tsv)",
     ext: "tsv",
-    hint: "The safest paste into a spreadsheet — nothing is confused by a comma.",
+    hint: "The safest paste into a spreadsheet - nothing is confused by a comma.",
   },
   {
     format: "md",
@@ -49,7 +49,7 @@ const FORMATS = [
     format: "txt",
     label: "Readable text (.txt)",
     ext: "txt",
-    hint: "Every field on its own line — best when the point is reading descriptions.",
+    hint: "Every field on its own line - best when the point is reading descriptions.",
   },
   {
     format: "json",
@@ -110,7 +110,7 @@ const SCOPE_LABEL: Record<Scope, string> = {
 /**
  * One export for the whole app. The left half is the choosing; the right half
  * says, in words and numbers, exactly what is about to be written and to which
- * file — so nobody has to press Export to find out what they picked.
+ * file - so nobody has to press Export to find out what they picked.
  */
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { notify } = useApp();
@@ -498,7 +498,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     ? "PDF only"
                     : detailed
                       ? "Every field, one card per item"
-                      : "A compact grid — one row per item"
+                      : "A compact grid - one row per item"
                 }
                 className={cn(format !== "pdf" && "opacity-45")}
               >
@@ -522,7 +522,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
 
           {nothingPicked ? (
             <p className="text-[12px] text-[var(--danger)]">
-              Nothing ticked yet — pick at least one thing above.
+              Nothing ticked yet - pick at least one thing above.
             </p>
           ) : (
             <ul className="flex flex-col gap-1">

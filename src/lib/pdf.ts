@@ -65,7 +65,7 @@ function hexToRgb(hex: string): [number, number, number] {
 
 type Doc = jsPDF & { lastAutoTable?: { finalY: number } };
 
-/** Usable width between the margins — the page may be portrait or landscape. */
+/** Usable width between the margins - the page may be portrait or landscape. */
 function span(doc: Doc) {
   return doc.internal.pageSize.getWidth() - 80;
 }
@@ -143,7 +143,7 @@ function fitColumns(
   doc: Doc,
   head: string[],
   rows: RowInput[],
-  /** Indices allowed to wrap — descriptions, tags, notes. */
+  /** Indices allowed to wrap - descriptions, tags, notes. */
   flexible: number[],
   fontSize = 8,
 ): Record<number, { cellWidth: number }> {
@@ -198,7 +198,7 @@ function fitColumns(
   );
 }
 
-/** A coloured pill — how a status reads everywhere else in the app. */
+/** A coloured pill - how a status reads everywhere else in the app. */
 function pill(doc: Doc, text: string, hex: string, x: number, y: number) {
   const [r, g, b] = hexToRgb(hex);
   doc.setFont("helvetica", "bold");
@@ -356,7 +356,7 @@ function contentCards(doc: Doc, items: Content[], startY: number) {
     );
 
     // Everything the item belongs to. Wrapped, because jsPDF's text() does not
-    // wrap on its own — an unbroken line here ran off the card and off the page.
+    // wrap on its own - an unbroken line here ran off the card and off the page.
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(MUTED.r, MUTED.g, MUTED.b);

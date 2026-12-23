@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 export type ViewMode = "grid" | "list";
 
 /**
- * Grid or list, remembered per screen. Each tab keeps its own preference —
+ * Grid or list, remembered per screen. Each tab keeps its own preference -
  * a wall of playlist cards and a dense phase table suit different jobs.
  */
 export function useViewMode(key: string, fallback: ViewMode = "grid") {

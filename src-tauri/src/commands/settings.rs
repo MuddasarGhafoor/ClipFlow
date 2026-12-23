@@ -46,7 +46,7 @@ pub fn get_settings(db: State<Db>) -> Result<HashMap<String, String>> {
         let (k, v) = row?;
         map.insert(k, v);
     }
-    // Never hand the password hash to the UI — only whether one is set.
+    // Never hand the password hash to the UI - only whether one is set.
     let password_set = map
         .remove("password_hash")
         .map(|h| !h.is_empty())

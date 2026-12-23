@@ -31,7 +31,7 @@ const KINDS: {
     label: "Description",
     hint: "Every item fills in its own {number}, {title}, {series}, {phase} and {type}.",
     placeholder:
-      "Barricade Epic Moments — Episode {number}\n\nSubscribe for a new Short every day.\n\n#shorts #gaming",
+      "Barricade Epic Moments - Episode {number}\n\nSubscribe for a new Short every day.\n\n#shorts #gaming",
   },
   {
     value: "tags",
@@ -119,7 +119,7 @@ function TemplateModal({
           />
         </Field>
 
-        <Field label="Name" hint="What this is for — a game, a series, a style">
+        <Field label="Name" hint="What this is for - a game, a series, a style">
           <Input
             autoFocus
             value={draft.name}
@@ -224,7 +224,7 @@ function TemplateCard({
 
 /**
  * A bank of reusable descriptions and tag sets. Nothing here is applied
- * automatically — you copy what you need. Title banks live on a series.
+ * automatically - you copy what you need. Title banks live on a series.
  */
 export default function Templates({ embedded }: { embedded?: boolean }) {
   const queryClient = useQueryClient();

@@ -153,10 +153,10 @@ fn to_markdown(tables: &[Table]) -> String {
     out
 }
 
-/// One block per row, every field on its own line — the shape you want when
+/// One block per row, every field on its own line - the shape you want when
 /// the point is reading a description rather than scanning a grid.
 fn to_txt(tables: &[Table]) -> String {
-    let mut out = format!("ClipFlow export — {}\n", now_iso());
+    let mut out = format!("ClipFlow export - {}\n", now_iso());
     for table in tables {
         out.push_str(&format!("\n{}\n", "=".repeat(64)));
         out.push_str(&format!("{} ({})\n", table.name.to_uppercase(), table.rows.len()));
@@ -443,7 +443,7 @@ pub fn export_data(db: State<Db>, request: ExportRequest) -> Result<String> {
         for s in &bundle.status_counts {
             totals
                 .rows
-                .push(vec![format!("Status — {}", s.status), s.count.to_string()]);
+                .push(vec![format!("Status - {}", s.status), s.count.to_string()]);
         }
         for tp in &bundle.type_progress {
             totals.rows.push(vec![
@@ -454,7 +454,7 @@ pub fn export_data(db: State<Db>, request: ExportRequest) -> Result<String> {
         tables.push(totals);
 
         let mut daily = Table::new(
-            "Report — daily activity",
+            "Report - daily activity",
             vec![
                 "Date",
                 "Pending",
@@ -560,7 +560,7 @@ fn json_bundle(conn: &rusqlite::Connection, request: &ExportRequest) -> Result<S
         .map_err(|e| AppError::invalid(format!("json encode failed: {e}")))
 }
 
-/// Everything, as JSON — the shortcut Settings offers.
+/// Everything, as JSON - the shortcut Settings offers.
 #[tauri::command]
 pub fn export_all_json(db: State<Db>) -> Result<String> {
     let conn = with_conn!(db);
@@ -598,7 +598,7 @@ pub fn write_text_file(path: String, contents: String) -> Result<String> {
     Ok(path.to_string_lossy().to_string())
 }
 
-/// Write bytes — how the generated PDF reaches the disk.
+/// Write bytes - how the generated PDF reaches the disk.
 #[tauri::command]
 pub fn write_binary_file(path: String, bytes: Vec<u8>) -> Result<String> {
     let path = PathBuf::from(path);

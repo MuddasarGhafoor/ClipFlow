@@ -62,7 +62,7 @@ fn default_days_mask() -> i64 {
     127
 }
 
-/// A single date inside a phase that does not follow its normal cadence —
+/// A single date inside a phase that does not follow its normal cadence -
 /// a launch day with one upload, a day off, a double drop.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,7 +144,7 @@ pub struct Content {
     pub phase_name: Option<String>,
     pub playlist_title: Option<String>,
     pub series_name: Option<String>,
-    /// "Barricade #012" — how this item is referred to in titles and descriptions.
+    /// "Barricade #012" - how this item is referred to in titles and descriptions.
     pub series_label: Option<String>,
     /// Position within its phase and playlist, counted in date order rather
     /// than stored, so nothing needs renumbering when an item moves.
@@ -176,7 +176,7 @@ pub struct ContentInput {
     pub title_idea_id: Option<i64>,
 }
 
-/// One item of a bulk create — the phase's "fill these slots" form. Unlike
+/// One item of a bulk create - the phase's "fill these slots" form. Unlike
 /// [`ContentInput`] nothing is optional: every row states its own values.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -377,7 +377,7 @@ pub struct GenerateRequest {
     pub status: String,
     #[serde(default)]
     pub title_prefix: String,
-    /// Preview only — nothing is written.
+    /// Preview only - nothing is written.
     #[serde(default)]
     pub dry_run: bool,
 }

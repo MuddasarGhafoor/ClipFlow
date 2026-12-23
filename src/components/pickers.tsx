@@ -56,7 +56,7 @@ export function TitleBankPicker({
     <Modal
       open={open}
       onClose={onClose}
-      title={seriesName ? `Title bank — ${seriesName}` : "Pick a title"}
+      title={seriesName ? `Title bank - ${seriesName}` : "Pick a title"}
       subtitle={`${unused.length} free · ${used.length} already used`}
       width="max-w-2xl"
       footer={<Button onClick={onClose}>Close</Button>}
@@ -150,7 +150,7 @@ export function TemplatePicker({
       open={open}
       onClose={onClose}
       title={kind === "tags" ? "Pick a tag set" : "Pick a description"}
-      subtitle="Taking one copies its text in — the template itself is untouched."
+      subtitle="Taking one copies its text in - the template itself is untouched."
       width="max-w-xl"
       footer={<Button onClick={onClose}>Close</Button>}
     >

@@ -89,7 +89,7 @@ export default function SettingsPage() {
     mutationFn: () => api.createBackup("manual"),
     onSuccess: (file) => {
       refreshBackups();
-      notify(`Backup created — ${file.name}`, "success");
+      notify(`Backup created - ${file.name}`, "success");
     },
     onError: (err) => notify(errorMessage(err), "error"),
   });
@@ -257,7 +257,7 @@ export default function SettingsPage() {
             </Row>
           </Section>
 
-          {/* Everything to do with the database lives here — nothing hidden. */}
+          {/* Everything to do with the database lives here - nothing hidden. */}
           <Section title="Backups">
             <Row label="Back up automatically" hint="Runs when the app starts">
               <Toggle

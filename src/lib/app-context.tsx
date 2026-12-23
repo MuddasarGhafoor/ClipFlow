@@ -143,7 +143,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [notify],
   );
 
-  // The theme is light or dark and nothing else — the app never follows the OS.
+  // The theme is light or dark and nothing else - the app never follows the OS.
   useEffect(() => {
     document.documentElement.classList.toggle("dark", settings.theme === "dark");
   }, [settings.theme]);

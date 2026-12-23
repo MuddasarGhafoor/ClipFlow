@@ -109,7 +109,7 @@ function clampDate(value: string, bounds: Bounds | null): string {
 }
 
 /**
- * A preset window is centred on today — half of it behind, half ahead — so the
+ * A preset window is centred on today - half of it behind, half ahead - so the
  * chart always answers "what did I just do and what is coming". Phases fence
  * the window in: rather than collapse against an edge it slides inside, and
  * only shrinks when the phases themselves are shorter than the span.
@@ -139,7 +139,7 @@ function resolveRange(state: RangeState, bounds: Bounds | null) {
   return { from, to };
 }
 
-/** "05 Mar" — short enough to sit two of them on one button. */
+/** "05 Mar" - short enough to sit two of them on one button. */
 function shortDate(value: string) {
   return formatDate(value).replace(/,? \d{4}$/, "");
 }
@@ -312,7 +312,7 @@ function RangePicker({
 
 // -------------------------------------------------------------- sections
 
-/** A progress list that folds away — some phases carry a hundred rows. */
+/** A progress list that folds away - some phases carry a hundred rows. */
 function CollapsibleCard({
   title,
   subtitle,

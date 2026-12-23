@@ -1,4 +1,4 @@
-# ClipFlow — architecture and build guide
+# ClipFlow - architecture and build guide
 
 `README.md` describes what ClipFlow *is*. This file describes how it is **built**:
 the layers, where each responsibility lives, what every folder holds, what is
@@ -18,7 +18,7 @@ safe to delete before pushing to GitHub, and how to run and package the app.
 │                   a mutation that invalidates                │
 └───────────────────────────┬──────────────────────────────────┘
                             │  invoke("command_name", args)
-                            │  Tauri IPC — JSON in, JSON out
+                            │  Tauri IPC - JSON in, JSON out
 ┌───────────────────────────▼──────────────────────────────────┐
 │  Rust (Tauri 2)                                              │
 │                                                              │
@@ -37,7 +37,7 @@ safe to delete before pushing to GitHub, and how to run and package the app.
 
 **The rule that keeps this honest:** the frontend never computes anything that
 belongs to the domain. Numbering, planned totals, progress, phase status,
-overdue counts, exports — all of it is Rust. React reads and draws.
+overdue counts, exports - all of it is Rust. React reads and draws.
 
 ### Why each choice
 
@@ -54,7 +54,7 @@ overdue counts, exports — all of it is Rust. React reads and draws.
 
 ## 2. Channels
 
-The app opens on a **channel picker** — one card per YouTube channel, each with
+The app opens on a **channel picker** - one card per YouTube channel, each with
 its own database. Opening a channel points the single `Db` handle at that
 channel's file; every screen after that is identical regardless of which
 channel is open. Only the label under "ClipFlow" in the sidebar changes.
@@ -103,12 +103,12 @@ channel is open. Only the label under "ClipFlow" in the sidebar changes.
 | File | Responsibility |
 | --- | --- |
 | `components/AppShell.tsx` | Sidebar (nav, Export, Switch channel, active phase), TopBar, global search, toasts. |
-| `components/ContentTable.tsx` | The one content list layout — `No │ Type │ Title │ Phase │ Series │ Playlist │ Slot │ Status`. Used by the Content tab and every container dialog; only the leading number changes. |
+| `components/ContentTable.tsx` | The one content list layout - `No │ Type │ Title │ Phase │ Series │ Playlist │ Slot │ Status`. Used by the Content tab and every container dialog; only the leading number changes. |
 | `components/ContentEditor.tsx` | `ContentEditor` (the form) and `ContentViewer` (the read-only dialog used by Home, Calendar, Content and every container dialog). |
 | `components/ContentListModal.tsx` | "Content" for one phase, series or playlist, with its own viewer and editor stacked on top. |
-| `components/Detail.tsx` | `DetailRow`, `DetailBlock`, `DetailTags`, `DetailCard` — the building blocks every view dialog is made of. |
+| `components/Detail.tsx` | `DetailRow`, `DetailBlock`, `DetailTags`, `DetailCard` - the building blocks every view dialog is made of. |
 | `components/ExportDialog.tsx` | The whole export UI. |
-| `components/ui.tsx` | Buttons, inputs, modals, cards, progress bars — no domain knowledge. |
+| `components/ui.tsx` | Buttons, inputs, modals, cards, progress bars - no domain knowledge. |
 | `lib/upload-grid.ts` | Turns a phase's cadence and exception days into the editable circle grid, and back into slots and overrides. |
 | `lib/pdf.ts` | Draws the PDF export with jsPDF + autoTable. |
 
@@ -129,7 +129,7 @@ Channel (a database file)
 **Two kinds of numbering, and they never collide:**
 
 1. Every Short and every video takes the next number in its own overall
-   sequence — `S117`, `V7`.
+   sequence - `S117`, `V7`.
 2. Separately, each item carries its **position inside** the phase, series and
    playlist it belongs to, counted in slot order by a correlated subquery. It is
    never stored, so moving an item renumbers nothing.
@@ -143,17 +143,17 @@ Content list; "Show archived" brings them back. Nothing is destroyed.
 
 ---
 
-## 5. Adding a feature — the path through the layers
+## 5. Adding a feature - the path through the layers
 
-1. `src-tauri/src/models.rs` — add or extend the struct
+1. `src-tauri/src/models.rs` - add or extend the struct
    (`#[serde(rename_all = "camelCase")]`).
-2. `src-tauri/src/commands/<subject>.rs` — write the `#[tauri::command]`, with
+2. `src-tauri/src/commands/<subject>.rs` - write the `#[tauri::command]`, with
    an `_inner(conn, …)` variant if anything else needs to call it.
-3. `src-tauri/src/lib.rs` — register it in `invoke_handler![…]`.
-4. `src/lib/types.ts` — mirror the struct.
-5. `src/lib/api.ts` — add the typed wrapper.
+3. `src-tauri/src/lib.rs` - register it in `invoke_handler![…]`.
+4. `src/lib/types.ts` - mirror the struct.
+5. `src/lib/api.ts` - add the typed wrapper.
 6. Use it from a page with `useQuery` / `useMutation`; invalidate on write.
-7. `src-tauri/src/tests.rs` — add a test that runs against an in-memory DB.
+7. `src-tauri/src/tests.rs` - add a test that runs against an in-memory DB.
 
 Schema changes go in `db.rs` as a **new** entry at the end of `MIGRATIONS`.
 Never edit an existing migration: `user_version` decides what has already run,
@@ -209,7 +209,7 @@ ClipFlow/
 ## 7. What is safe to delete before pushing to GitHub
 
 These are **generated**. Deleting them costs nothing but time to rebuild, and
-they are already in `.gitignore` — but if you are zipping the folder by hand or
+they are already in `.gitignore` - but if you are zipping the folder by hand or
 cleaning up before a push, these are the ones to remove.
 
 | Path | Size | Regenerate with |
@@ -230,12 +230,12 @@ On Windows PowerShell:
 Remove-Item -Recurse -Force node_modules, dist, src-tauri/target, src-tauri/gen
 ```
 
-**Never delete these** — they are not generated, and losing them costs real work:
+**Never delete these** - they are not generated, and losing them costs real work:
 
-- `package-lock.json` and `src-tauri/Cargo.lock` — they pin exact versions.
+- `package-lock.json` and `src-tauri/Cargo.lock` - they pin exact versions.
   Without them a fresh clone can install different libraries than you tested.
-- `src-tauri/icons/` — the app icons.
-- `src-tauri/capabilities/` — without them the WebView loses permission to use
+- `src-tauri/icons/` - the app icons.
+- `src-tauri/capabilities/` - without them the WebView loses permission to use
   the dialog, filesystem, clipboard and notification plugins.
 - `public/` and `samples/`.
 
@@ -256,8 +256,8 @@ npm run tauri dev    # restores src-tauri/target on the first (slow) build
 
 Prerequisites, once per machine:
 
-- **Node.js 18+** — <https://nodejs.org>
-- **Rust (stable)** — <https://rustup.rs>
+- **Node.js 18+** - <https://nodejs.org>
+- **Rust (stable)** - <https://rustup.rs>
 - **Windows:** Microsoft C++ Build Tools and WebView2 (WebView2 ships with
   Windows 11 and current Windows 10).
 
@@ -276,7 +276,7 @@ backend in debug mode, and opens the desktop window pointed at the dev server.
 
 - Editing anything under `src/` hot-reloads the window immediately.
 - Editing anything under `src-tauri/src/` recompiles Rust and **restarts the
-  app** — expect a few seconds, and the window reopens on the channel you had
+  app** - expect a few seconds, and the window reopens on the channel you had
   open.
 - The first Rust build takes several minutes. Later builds are seconds.
 
@@ -290,7 +290,7 @@ npx tsc --noEmit
 cd src-tauri && cargo test --lib
 ```
 
-If port 1420 is already in use, an old dev server is still running — close it,
+If port 1420 is already in use, an old dev server is still running - close it,
 or kill the process holding the port.
 
 ---
@@ -312,7 +312,7 @@ src-tauri/target/release/
     └── nsis/ClipFlow_0.1.0_x64-setup.exe    ← NSIS installer
 ```
 
-- `clipflow.exe` runs on its own — copy it anywhere. It creates its app-data
+- `clipflow.exe` runs on its own - copy it anywhere. It creates its app-data
   folder on first launch.
 - The installers are what you hand to someone else; they add a Start-menu entry
   and an uninstaller.
@@ -336,9 +336,9 @@ cd src-tauri && cargo build --release
   set. Written with `VACUUM INTO`, so a backup is always a consistent file.
 - **Manual backups** any time from Settings.
 - **Restore** copies the current database aside as `*-before-restore.db` first,
-  and migrates the incoming file on the way in — a backup from an older build
+  and migrates the incoming file on the way in - a backup from an older build
   still opens.
 - **Backups are per channel**, in that channel's own folder.
 - **Export** (sidebar, on every page) writes content, phases, series, playlists,
-  templates, title banks and the report — filtered however you like — as PDF,
+  templates, title banks and the report - filtered however you like - as PDF,
   CSV, TSV, Markdown, plain text or JSON.

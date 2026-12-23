@@ -269,7 +269,7 @@ fn creating_content_leaves_blank_fields_blank() {
 }
 
 /// The "Done" button on the home page sends nothing but a status. This also
-/// guards the UPDATE statement's column list against schema drift — it once
+/// guards the UPDATE statement's column list against schema drift - it once
 /// still wrote the `series` column that migration v2 dropped, which failed
 /// every edit, not just this one.
 #[test]
@@ -485,7 +485,7 @@ fn a_batch_numbers_and_places_every_item_it_creates() {
 }
 
 /// A row left blank still gets a name, and a row that claims a title idea
-/// spends it — the same rules a single create follows.
+/// spends it - the same rules a single create follows.
 #[test]
 fn a_batch_names_blank_rows_and_spends_the_titles_it_claims() {
     let mut conn = test_conn().unwrap();
@@ -597,7 +597,7 @@ fn generate_demo_backup() {
 
     assert!(out.exists(), "backup file was not written");
     println!(
-        "wrote {} — {} content items, {} phases, {} series, {} playlists",
+        "wrote {} - {} content items, {} phases, {} series, {} playlists",
         out.display(),
         summary.content,
         summary.phases,
@@ -651,7 +651,7 @@ fn the_demo_dataset_is_coherent() {
     .unwrap();
     assert!(published.total > 0);
 
-    // Every status is represented, and something is archived by hand — the
+    // Every status is represented, and something is archived by hand - the
     // Content tab's default view and its "Show archived" box both have
     // something to say.
     for status in crate::commands::ALL_STATUSES {
@@ -699,7 +699,7 @@ fn the_demo_dataset_is_coherent() {
     assert_eq!(second.series, 3);
 }
 
-/// A fresh install ships no templates at all — the bank starts empty and
+/// A fresh install ships no templates at all - the bank starts empty and
 /// stays that way until you write one.
 #[test]
 fn a_fresh_database_has_an_empty_template_bank() {

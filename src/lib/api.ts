@@ -52,7 +52,7 @@ export const api = {
   getContent: (id: number) => invoke<Content>("get_content_cmd", { id }),
   createContent: (input: ContentInput) =>
     invoke<Content>("create_content", { input }),
-  /** One transaction for a whole batch — the phase's bulk-create form. */
+  /** One transaction for a whole batch - the phase's bulk-create form. */
   createContentBatch: (items: BulkContentItem[]) =>
     invoke<number>("create_content_batch", { items }),
   updateContent: (id: number, input: ContentInput) =>
@@ -172,7 +172,7 @@ export const api = {
   exportAllJson: () => invoke<string>("export_all_json"),
   writeTextFile: (path: string, contents: string) =>
     invoke<string>("write_text_file", { path, contents }),
-  /** Bytes, not text — how the generated PDF reaches the disk. */
+  /** Bytes, not text - how the generated PDF reaches the disk. */
   writeBinaryFile: (path: string, bytes: Uint8Array) =>
     invoke<string>("write_binary_file", { path, bytes: Array.from(bytes) }),
 

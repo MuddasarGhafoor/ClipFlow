@@ -350,7 +350,7 @@ export function ContentEditor({
           {/* ------------------------------------------------------ when */}
           <Field
             label="Slot"
-            hint="Taken from the phase's upload grid — pick one, or clear it to leave unscheduled."
+            hint="Taken from the phase's upload grid - pick one, or clear it to leave unscheduled."
           >
             <div className="flex items-center gap-2">
               <Button onClick={() => setSlotOpen(true)} disabled={!draft.phaseId}>
@@ -432,7 +432,7 @@ export function ContentEditor({
 
 /**
  * Everything one item carries, copyable piece by piece. Every eye button in
- * the app — Content, Calendar, Home — opens this same dialog, so an item
+ * the app - Content, Calendar, Home - opens this same dialog, so an item
  * always reads the same way wherever you meet it.
  */
 export function ContentViewer({
@@ -476,7 +476,7 @@ export function ContentViewer({
 
         {/* Where it sits: its own numbers on the left, what it belongs to on
             the right. */}
-        {/* Facts, not text to paste — so none of these carry a copy button. */}
+        {/* Facts, not text to paste - so none of these carry a copy button. */}
         <div className="grid grid-cols-2 gap-3">
           <DetailCard>
             <DetailRow

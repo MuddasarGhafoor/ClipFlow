@@ -26,18 +26,20 @@ export function contentNumber(item: Content, kind: NumberKind): string {
       : kind === "playlist"
         ? item.playlistNumber
         : item.seriesNumber;
-  return n === null || n === undefined ? "—" : `#${String(n).padStart(3, "0")}`;
+  return n === null || n === undefined ? "-" : `#${String(n).padStart(3, "0")}`;
 }
 
 /** Column widths live here so the header and the rows can never drift apart. */
 const COLS = {
-  no: "w-14",
-  type: "w-16",
-  phase: "w-32",
-  series: "w-36",
-  playlist: "w-32",
-  slot: "w-40",
-  status: "w-24",
+  no: "w-12 shrink-0",
+  type: "w-11 shrink-0",
+  // The title takes the most room, the other names share what is left.
+  title: "min-w-0 flex-[2.5]",
+  phase: "min-w-0 flex-1",
+  series: "min-w-0 flex-1",
+  playlist: "min-w-0 flex-1",
+  slot: "w-38 shrink-0",
+  status: "w-24 shrink-0",
 };
 
 export function ContentTableHeader({
@@ -51,16 +53,16 @@ export function ContentTableHeader({
   onSelect?: (value: boolean) => void;
 }) {
   return (
-    <div className="flex items-center gap-4 border-b border-border bg-surface-2 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">
+    <div className="flex items-center gap-3 border-b border-border bg-surface-2 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">
       {onSelect && <Checkbox checked={selected ?? false} onChange={onSelect} />}
-      <span className={cn(COLS.no, "shrink-0")}>No.</span>
-      <span className={cn(COLS.type, "shrink-0")}>Type</span>
-      <span className="min-w-0 flex-1">Title</span>
-      <span className={cn(COLS.phase, "shrink-0")}>Phase</span>
-      <span className={cn(COLS.series, "shrink-0")}>Series</span>
-      <span className={cn(COLS.playlist, "shrink-0")}>Playlist</span>
-      <span className={cn(COLS.slot, "shrink-0")}>Slot</span>
-      <span className={cn(COLS.status, "shrink-0")}>Status</span>
+      <span className={COLS.no}>No.</span>
+      <span className={COLS.type}>Type</span>
+      <span className={COLS.title}>Title</span>
+      <span className={COLS.phase}>Phase</span>
+      <span className={COLS.series}>Series</span>
+      <span className={COLS.playlist}>Playlist</span>
+      <span className={COLS.slot}>Slot</span>
+      <span className={COLS.status}>Status</span>
       {actions && <span className="w-[160px] shrink-0" />}
     </div>
   );
@@ -69,10 +71,10 @@ export function ContentTableHeader({
 function Cell({ value, className }: { value: string | null; className?: string }) {
   return (
     <span
-      className={cn("shrink-0 truncate text-[11px] text-fg-subtle", className)}
+      className={cn("truncate text-[11px] text-fg-subtle", className)}
       title={value ?? undefined}
     >
-      {value || "—"}
+      {value || "-"}
     </span>
   );
 }
@@ -104,7 +106,7 @@ export function ContentTableRow({
     <div
       onClick={rowClick ? onOpen : undefined}
       className={cn(
-        "flex items-center gap-4 border-b border-border px-3 text-[13px] last:border-0 hover:bg-surface-2",
+        "flex items-center gap-3 border-b border-border px-3 text-[13px] last:border-0 hover:bg-surface-2",
         item.archived && "opacity-55",
         rowClick && "cursor-pointer",
         selected && "bg-accent-soft hover:bg-accent-soft",
@@ -112,10 +114,10 @@ export function ContentTableRow({
       style={style ?? { paddingTop: "var(--row-py)", paddingBottom: "var(--row-py)" }}
     >
       {onSelect && <Checkbox checked={selected ?? false} onChange={onSelect} />}
-      <span className={cn(COLS.no, "shrink-0 tabular-nums text-fg-muted")}>
+      <span className={cn(COLS.no, "tabular-nums text-fg-muted")}>
         {contentNumber(item, numberKind)}
       </span>
-      <span className={cn(COLS.type, "shrink-0 text-[11px] text-fg-subtle")}>
+      <span className={cn(COLS.type, "text-[11px] text-fg-subtle")}>
         {TYPE_META[item.contentType].label}
       </span>
 
@@ -124,12 +126,12 @@ export function ContentTableRow({
           type="button"
           onClick={onOpen}
           title="View everything"
-          className="min-w-0 flex-1 truncate text-left hover:text-accent hover:underline"
+          className={cn(COLS.title, "truncate text-left hover:text-accent hover:underline")}
         >
           {item.title || <em className="text-fg-subtle">Untitled</em>}
         </button>
       ) : (
-        <span className="min-w-0 flex-1 truncate" title={title}>
+        <span className={cn(COLS.title, "truncate")} title={title}>
           {item.title || <em className="text-fg-subtle">Untitled</em>}
         </span>
       )}
@@ -138,13 +140,13 @@ export function ContentTableRow({
       <Cell value={item.seriesName} className={COLS.series} />
       <Cell value={item.playlistTitle} className={COLS.playlist} />
       <span
-        className={cn(COLS.slot, "shrink-0 text-[11px] tabular-nums text-fg-muted")}
+        className={cn(COLS.slot, "text-[11px] tabular-nums text-fg-muted")}
       >
         {item.plannedDate
           ? `${formatDate(item.plannedDate)} · ${formatTime(item.plannedTime)}`
-          : "—"}
+          : "-"}
       </span>
-      <span className={cn(COLS.status, "shrink-0")}>
+      <span className={COLS.status}>
         <StatusMenu item={item} />
       </span>
 

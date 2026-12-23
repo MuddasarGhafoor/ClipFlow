@@ -42,7 +42,7 @@ function Stat({
   label: string;
   value: number | string;
   tone?: string;
-  /** Dates and cadences are words, not counts — they read better set smaller. */
+  /** Dates and cadences are words, not counts - they read better set smaller. */
   small?: boolean;
 }) {
   return (
@@ -122,7 +122,7 @@ function TodayRow({ item, onView }: { item: Content; onView: () => void }) {
         {TYPE_META[item.contentType].label}
       </span>
       <span className="w-32 shrink-0 truncate text-[11px] text-fg-subtle">
-        {item.playlistTitle ?? "—"}
+        {item.playlistTitle ?? "-"}
       </span>
       <span className="w-24 shrink-0">
         <StatusMenu item={item} />
@@ -137,7 +137,7 @@ function TodayRow({ item, onView }: { item: Content; onView: () => void }) {
   );
 }
 
-/** Where everything sits in the pipeline — every status, even the empty ones. */
+/** Where everything sits in the pipeline - every status, even the empty ones. */
 function Pipeline({ counts }: { counts: DashboardStats["statusCounts"] }) {
   const rows = STATUS_ORDER.map((status) => ({
     status,

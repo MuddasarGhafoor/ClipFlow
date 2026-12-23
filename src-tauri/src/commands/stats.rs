@@ -95,7 +95,7 @@ fn daily_counts(conn: &Connection, from: &str, to: &str) -> Result<Vec<DayCount>
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-/// Every day in the window, split by status — what the reports chart draws.
+/// Every day in the window, split by status - what the reports chart draws.
 /// Days with nothing planned still appear, so the axis stays even.
 fn daily_status_counts(conn: &Connection, from: &str, to: &str) -> Result<Vec<DayStatusCount>> {
     let mut stmt = conn.prepare(
@@ -270,7 +270,7 @@ pub fn report_bundle_inner(
     to: Option<String>,
 ) -> Result<ReportBundle> {
     // The window is the month behind and the month ahead unless a caller asks
-    // for something narrower — the screen itself no longer offers a picker.
+    // for something narrower - the screen itself no longer offers a picker.
     let from = from.unwrap_or_else(|| fmt_date(today() - chrono::Duration::days(29)));
     let to = to.unwrap_or_else(|| fmt_date(today() + chrono::Duration::days(29)));
     let today_s = today_str();

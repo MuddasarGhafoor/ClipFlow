@@ -25,7 +25,7 @@ fn default_color() -> String {
     "#6366f1".to_string()
 }
 
-/// A channel plus what the picker shows on its card — read straight off the
+/// A channel plus what the picker shows on its card - read straight off the
 /// channel's own database, so the numbers are never a stale copy.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

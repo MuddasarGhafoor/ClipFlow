@@ -69,7 +69,7 @@ pub fn next_series_number_inner(conn: &Connection, series_id: i64) -> Result<i64
     Ok(max.unwrap_or(0) + 1)
 }
 
-/// "Barricade #012" — the label a series item carries in titles and descriptions.
+/// "Barricade #012" - the label a series item carries in titles and descriptions.
 pub fn series_label(conn: &Connection, series_id: i64, number: Option<i64>) -> Result<String> {
     let (name, label): (String, String) = conn.query_row(
         "SELECT name, number_label FROM series WHERE id = ?1",

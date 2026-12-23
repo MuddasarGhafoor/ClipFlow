@@ -2,6 +2,7 @@ import { Check, X } from "lucide-react";
 import {
   forwardRef,
   useEffect,
+  useRef,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -94,7 +95,7 @@ export function Field({
   className?: string;
 }) {
   // Deliberately a <div>, not a <label>: <button> is a labelable element, so a
-  // wrapping label re-fires the first button inside it on every click — which
+  // wrapping label re-fires the first button inside it on every click - which
   // silently broke colour pickers and double-toggled native date pickers.
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
@@ -179,7 +180,7 @@ export function Toggle({
 }
 
 /**
- * Colour swatches with an unmistakable selected state — a ring plus a tick.
+ * Colour swatches with an unmistakable selected state - a ring plus a tick.
  * A ring alone reads as a hover effect on small circles, so the tick is what
  * actually answers "which one is on?".
  */
@@ -189,7 +190,7 @@ export function ColorPicker({
   colors,
   className,
 }: {
-  /** Either the colour's name or its hex — both are recognised as selected. */
+  /** Either the colour's name or its hex - both are recognised as selected. */
   value: string;
   onChange: (name: string, hex: string) => void;
   /** name → hex. */
@@ -377,6 +378,9 @@ export function ProgressBar({
 
 // -------------------------------------------------------------- modal
 
+/** Open dialogs, the top one last. Escape belongs to that one alone. */
+const dialogs: object[] = [];
+
 export function Modal({
   open,
   onClose,
@@ -394,14 +398,22 @@ export function Modal({
   footer?: ReactNode;
   width?: string;
 }) {
+  const close = useRef(onClose);
+  close.current = onClose;
+
   useEffect(() => {
     if (!open) return;
+    const me = {};
+    dialogs.push(me);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && dialogs[dialogs.length - 1] === me) close.current();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    return () => {
+      dialogs.splice(dialogs.indexOf(me), 1);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   if (!open) return null;
   return (

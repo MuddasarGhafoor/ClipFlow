@@ -196,7 +196,7 @@ function ExceptionModal({
           <Plus size={13} /> Add an upload
         </Button>
 
-        <Field label="Note" hint="Why this day differs — shown on the phase">
+        <Field label="Note" hint="Why this day differs - shown on the phase">
           <Input value={text} onChange={(e) => setText(e.target.value)} />
         </Field>
       </div>
@@ -495,8 +495,8 @@ function PhaseModal({
         title={phase ? `Edit ${phase.name}` : "New phase"}
         subtitle={
           step === 1
-            ? "Step 1 of 2 — the range and how much goes out each day"
-            : `Step 2 of 2 — ${days.length} day${days.length === 1 ? "" : "s"}, ${planned} upload${planned === 1 ? "" : "s"}`
+            ? "Step 1 of 2 - the range and how much goes out each day"
+            : `Step 2 of 2 - ${days.length} day${days.length === 1 ? "" : "s"}, ${planned} upload${planned === 1 ? "" : "s"}`
         }
         footer={
           step === 1 ? (
@@ -557,7 +557,7 @@ function PhaseModal({
               />
             </Field>
 
-            {/* Dates and cadence, framed together — they are one decision. */}
+            {/* Dates and cadence, framed together - they are one decision. */}
             <div className="rounded-md border border-border p-3">
               <div className="grid grid-cols-4 gap-3">
                 <Field label="Start date">
@@ -611,7 +611,7 @@ function PhaseModal({
                 <div className="flex-1" />
                 {/* Status is never typed in: the dates decide it. */}
                 <span className="text-fg-subtle">
-                  Status follows the dates — currently{" "}
+                  Status follows the dates - currently{" "}
                   <span className="text-fg">
                     {
                       PHASE_STATUS_META[
@@ -710,7 +710,7 @@ function PhaseModal({
 
 const slotKey = (s: FreeSlot) => `${s.date}|${s.time}|${s.contentType}`;
 
-/** One item the batch will create — one row of the second step. */
+/** One item the batch will create - one row of the second step. */
 interface GenRow {
   key: string;
   date: string;
@@ -747,7 +747,7 @@ function GenerateModal({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [rows, setRows] = useState<GenRow[]>([]);
 
-  // Shared values — changing one writes it into every row.
+  // Shared values - changing one writes it into every row.
   const [status, setStatus] = useState<ContentStatus>("pending");
   const [seriesId, setSeriesId] = useState<string>("keep");
   const [playlistId, setPlaylistId] = useState<string>("");
@@ -806,7 +806,7 @@ function GenerateModal({
     setPrimed(false);
   }, [open, phase]);
 
-  // Everything free starts checked, once — a background refetch of the slots
+  // Everything free starts checked, once - a background refetch of the slots
   // must not throw away a selection that has been edited since.
   useEffect(() => {
     if (!open || primed || !slots) return;
@@ -823,7 +823,7 @@ function GenerateModal({
   const dates = useMemo(() => Object.keys(byDate).sort(), [byDate]);
 
   /**
-   * One column per upload time, earliest first — so a one-off at 13:00 lands
+   * One column per upload time, earliest first - so a one-off at 13:00 lands
    * left of the regular 18:00 and 22:00 rather than shuffling the grid about.
    */
   const times = useMemo(
@@ -834,7 +834,7 @@ function GenerateModal({
   const cellSlots = (date: string, time: string) =>
     (byDate[date] ?? []).filter((s) => s.time.slice(0, 5) === time);
 
-  /** Add or remove a whole run of slots at once — a row, a column, the lot. */
+  /** Add or remove a whole run of slots at once - a row, a column, the lot. */
   const setMany = (list: FreeSlot[], on: boolean) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -970,11 +970,11 @@ function GenerateModal({
         open={open}
         onClose={onClose}
         width={step === 1 ? "max-w-3xl" : "max-w-6xl"}
-        title={`Generate — ${phase.name}`}
+        title={`Generate - ${phase.name}`}
         subtitle={
           step === 1
             ? `${free.length} free slot${free.length === 1 ? "" : "s"} · ${taken.length} already filled`
-            : `Step 2 of 2 — filling ${rows.length} slot${rows.length === 1 ? "" : "s"}`
+            : `Step 2 of 2 - filling ${rows.length} slot${rows.length === 1 ? "" : "s"}`
         }
         footer={
           step === 1 ? (
@@ -989,7 +989,7 @@ function GenerateModal({
               </Button>
               <Button onClick={onClose}>Cancel</Button>
               <Button variant="primary" onClick={goToForm} disabled={selected.size === 0}>
-                Next — fill {selected.size} slot{selected.size === 1 ? "" : "s"}
+                Next - fill {selected.size} slot{selected.size === 1 ? "" : "s"}
               </Button>
             </>
           ) : (
@@ -1161,8 +1161,8 @@ function GenerateModal({
 
               <p className="text-[11px] text-fg-subtle">
                 Every free slot starts selected. Click a time to take that whole column,
-                a date to take the whole day, or a circle on its own — S is a Short, V a
-                video. Dashed circles already hold content and cannot be filled twice —
+                a date to take the whole day, or a circle on its own - S is a Short, V a
+                video. Dashed circles already hold content and cannot be filled twice -
                 clear the generated plan first if you want them back.
               </p>
             </div>
@@ -1468,7 +1468,7 @@ function ScheduleMap({ phase }: { phase: Phase }) {
                       at(day, t).map((item) => (
                         <span
                           key={item.id}
-                          title={`${item.title || "Untitled"} — ${STATUS_META[item.status].label
+                          title={`${item.title || "Untitled"} - ${STATUS_META[item.status].label
                             }`}
                           className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
                           style={{ background: STATUS_META[item.status].color }}
@@ -1863,7 +1863,7 @@ export default function Phases({ embedded }: { embedded?: boolean } = {}) {
     onSuccess: () => {
       invalidate();
       setConfirmDelete(null);
-      notify("Phase deleted — its content was kept", "success");
+      notify("Phase deleted - its content was kept", "success");
     },
     onError: (err) => notify(errorMessage(err), "error"),
   });
@@ -1913,7 +1913,7 @@ export default function Phases({ embedded }: { embedded?: boolean } = {}) {
         <SectionToolbar
           view={view}
           onViewChange={setView}
-          description="A phase is a date range with an upload grid — it generates your schedule."
+          description="A phase is a date range with an upload grid - it generates your schedule."
           includeArchived={includeArchived}
           onIncludeArchivedChange={setIncludeArchived}
           action={newButton}
@@ -1926,7 +1926,7 @@ export default function Phases({ embedded }: { embedded?: boolean } = {}) {
             <Card>
               <EmptyState
                 title="No phases yet"
-                message="A phase is a date range with a cadence — it generates your schedule."
+                message="A phase is a date range with a cadence - it generates your schedule."
                 action={
                   <Button variant="primary" onClick={() => setModalOpen(true)}>
                     <Plus size={14} /> New phase

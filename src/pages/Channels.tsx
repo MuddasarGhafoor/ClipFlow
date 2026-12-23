@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock, Pencil, Plus, Trash2, Tv } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import logo from "../assets/logo.svg";
 import {
   Button,
   Card,
@@ -111,7 +112,7 @@ function sizeLabel(bytes: number) {
 }
 
 /**
- * The front door. One card per channel — open it, rename it, or delete it and
+ * The front door. One card per channel - open it, rename it, or delete it and
  * everything inside. Nothing else in the app knows channels exist: opening one
  * simply points the database at that channel's file.
  */
@@ -159,7 +160,7 @@ export default function Channels({ onOpened }: { onOpened: () => void }) {
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-bg">
       <header className="flex shrink-0 items-center gap-3 px-8 pb-4 pt-8">
-        <img src="/app-icon.png" alt="" className="h-10 w-10 rounded-lg" />
+        <img src={logo} alt="" className="h-10 w-10 rounded-lg" />
         <div className="flex-1">
           <h1 className="text-[20px] font-semibold leading-tight">ClipFlow</h1>
           <p className="text-[13px] text-fg-muted">
@@ -281,7 +282,7 @@ export default function Channels({ onOpened }: { onOpened: () => void }) {
       <ConfirmDialog
         open={confirmDelete !== null}
         title="Delete channel"
-        message={`Delete “${confirmDelete?.name}” and everything in it — ${plural(
+        message={`Delete “${confirmDelete?.name}” and everything in it - ${plural(
           confirmDelete?.contentCount ?? 0,
           "item",
         )}, its phases, series, playlists and backups? This cannot be undone.`}

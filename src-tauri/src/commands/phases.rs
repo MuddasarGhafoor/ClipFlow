@@ -272,7 +272,7 @@ fn write_overrides(
     let now = now_iso();
     for over in overrides {
         parse_date(&over.day)?;
-        // Entries are "HH:MM" or "HH:MM=short"/"HH:MM=video" — the suffix is
+        // Entries are "HH:MM" or "HH:MM=short"/"HH:MM=video" - the suffix is
         // how a one-off upload states a type the phase has no slot for.
         for entry in over.times.split(',').map(|t| t.trim()).filter(|t| !t.is_empty()) {
             let (time, kind) = match entry.split_once('=') {
@@ -476,7 +476,7 @@ pub fn reorder_phases(db: State<Db>, ids: Vec<i64>) -> Result<()> {
 
 /// Write today's derived statuses back into the rows. Reading a phase already
 /// derives its status, so this only keeps the stored column honest for the
-/// sake of plain SQL — anything with a date is now decided by that date.
+/// sake of plain SQL - anything with a date is now decided by that date.
 #[tauri::command]
 pub fn sync_phase_statuses(db: State<Db>) -> Result<Vec<Phase>> {
     let conn = with_conn!(db);

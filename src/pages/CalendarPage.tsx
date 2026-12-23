@@ -250,7 +250,7 @@ export default function CalendarPage() {
                         drag?.over === day.date && "outline-2 -outline-offset-2 outline-accent",
                       )}
                     >
-                      {/* Date at the top, the day's work along the bottom edge —
+                      {/* Date at the top, the day's work along the bottom edge -
                           so every cell reads the same way down a column. */}
                       <span
                         className={cn(

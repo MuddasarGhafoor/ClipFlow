@@ -16,7 +16,7 @@ use rusqlite::Connection;
 use crate::error::Result;
 use crate::util::now_iso;
 
-/// Statuses that count as "done" for progress maths — both mean the item is
+/// Statuses that count as "done" for progress maths - both mean the item is
 /// on YouTube, one privately and one publicly.
 pub const DONE_STATUSES: [&str; 2] = ["scheduled", "published"];
 /// Still to finish or upload.

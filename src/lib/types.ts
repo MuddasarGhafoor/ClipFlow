@@ -1,11 +1,11 @@
 export type ContentType = "short" | "video";
 
 /**
- * pending  — not finished, something is still missing
- * ready    — everything done, waiting to go up
- * scheduled— on YouTube, still private
- * published— live
- * cancelled— dropped
+ * pending  - not finished, something is still missing
+ * ready    - everything done, waiting to go up
+ * scheduled- on YouTube, still private
+ * published- live
+ * cancelled- dropped
  */
 export type ContentStatus =
   | "pending"
@@ -15,7 +15,7 @@ export type ContentStatus =
   | "cancelled";
 
 /**
- * Never chosen by hand: the backend derives it from the phase's dates —
+ * Never chosen by hand: the backend derives it from the phase's dates -
  * finished before today is completed, starting after today is upcoming,
  * anything spanning today is active.
  */
@@ -124,7 +124,7 @@ export interface Content {
   phaseName: string | null;
   playlistTitle: string | null;
   seriesName: string | null;
-  /** "Puzzle Quest #012" — how the item is referred to in titles. */
+  /** "Puzzle Quest #012" - how the item is referred to in titles. */
   seriesLabel: string | null;
   /** Position inside its phase and playlist, counted rather than stored. */
   phaseNumber: number | null;
@@ -201,7 +201,7 @@ export interface PlaylistInput {
 /**
  * A named block of reusable text. `body` is read according to `kind`:
  * free paragraphs for a description, a comma separated list for tags.
- * Title banks are not templates — they belong to a series.
+ * Title banks are not templates - they belong to a series.
  */
 export interface Template {
   id: number;
@@ -236,7 +236,7 @@ export interface DayCount {
   done: number;
 }
 
-/** One day split by status — the reports' daily activity chart. */
+/** One day split by status - the reports' daily activity chart. */
 export interface DayStatusCount {
   date: string;
   pending: number;

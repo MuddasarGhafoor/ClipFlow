@@ -116,7 +116,7 @@ function PlaylistModal({
             placeholder="The description you paste into YouTube."
           />
         </Field>
-        <Field label="Notes" hint="Just for you — never pasted anywhere">
+        <Field label="Notes" hint="Just for you - never pasted anywhere">
           <Textarea
             rows={2}
             value={draft.notes}

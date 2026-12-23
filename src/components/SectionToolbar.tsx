@@ -4,7 +4,7 @@ import { cn } from "../lib/utils";
 import type { ViewMode } from "../lib/view-mode";
 import { Checkbox } from "./ui";
 
-/** The grid/list switch. Icon-only — the two layouts are self-evident. */
+/** The grid/list switch. Icon-only - the two layouts are self-evident. */
 export function ViewToggle({
   value,
   onChange,
@@ -62,7 +62,7 @@ export function SectionToolbar({
   includeArchived?: boolean;
   onIncludeArchivedChange?: (value: boolean) => void;
   action?: React.ReactNode;
-  /** Filters — search, type, status — sharing the one row on Content. */
+  /** Filters - search, type, status - sharing the one row on Content. */
   children?: React.ReactNode;
 }) {
   return (

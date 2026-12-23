@@ -80,7 +80,7 @@ function LockScreen() {
 
 /**
  * Content, phases, series, playlists and templates used to be top-level pages
- * and are now Library tabs. Old links keep working — including their query
+ * and are now Library tabs. Old links keep working - including their query
  * string, which is what carries `?playlist=`, `?series=` and `?open=`.
  */
 function ToLibraryTab({ tab }: { tab: string }) {
@@ -93,7 +93,7 @@ export default function App() {
   const navigate = useNavigate();
 
   /**
-   * Nothing can load until a channel is open — every command needs a database.
+   * Nothing can load until a channel is open - every command needs a database.
    * The last channel used is reopened by the backend on launch, so the picker
    * only appears when there is a real choice to make.
    */

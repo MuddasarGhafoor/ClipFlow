@@ -22,11 +22,11 @@ export function DetailRow({
 }: {
   label: string;
   value: ReactNode;
-  /** What the copy button puts on the clipboard — defaults to `value`. */
+  /** What the copy button puts on the clipboard - defaults to `value`. */
   copyValue?: string;
   /** A swatch shown before the value, for coloured entities. */
   color?: string;
-  /** Off for rows nobody would paste anywhere — a colour, a count. */
+  /** Off for rows nobody would paste anywhere - a colour, a count. */
   copyable?: boolean;
   className?: string;
 }) {
@@ -51,7 +51,7 @@ export function DetailRow({
             style={{ background: color }}
           />
         )}
-        {empty ? <span className="text-fg-subtle">—</span> : value}
+        {empty ? <span className="text-fg-subtle">-</span> : value}
       </span>
       {copyable && text.trim() !== "" && (
         <Button
@@ -68,7 +68,7 @@ export function DetailRow({
   );
 }
 
-/** A block of free text — description, notes — kept whitespace-faithful. */
+/** A block of free text - description, notes - kept whitespace-faithful. */
 export function DetailBlock({
   label,
   value,

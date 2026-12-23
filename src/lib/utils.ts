@@ -24,7 +24,7 @@ export const STATUS_META: Record<
   pending: {
     label: "Pending",
     color: "#d97706",
-    hint: "Not finished — something is still missing",
+    hint: "Not finished - something is still missing",
   },
   ready: {
     label: "Ready",
@@ -45,7 +45,7 @@ export const DONE_STATUSES: ContentStatus[] = ["scheduled", "published"];
 export const OPEN_STATUSES: ContentStatus[] = ["pending", "ready"];
 
 /**
- * Published and cancelled items are finished with — they archive themselves
+ * Published and cancelled items are finished with - they archive themselves
  * and only come back when "Show archived" is on. Everything else is live work.
  */
 export const LIVE_STATUSES: ContentStatus[] = ["pending", "ready", "scheduled"];
@@ -115,7 +115,7 @@ export function daysBetween(a: string, b: string): number {
 }
 
 export function formatDate(value?: string | null, style: "short" | "long" = "short") {
-  if (!value) return "—";
+  if (!value) return "-";
   const d = fromISODate(value.slice(0, 10));
   if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleDateString(undefined, {
@@ -126,7 +126,7 @@ export function formatDate(value?: string | null, style: "short" | "long" = "sho
 }
 
 export function formatDateTime(value?: string | null) {
-  if (!value) return "—";
+  if (!value) return "-";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleString(undefined, {
@@ -140,7 +140,7 @@ export function formatDateTime(value?: string | null) {
 
 /** "13:00" → "1:00 PM". Stored times stay 24-hour; only display changes. */
 export function formatTime(value?: string | null) {
-  if (!value) return "—";
+  if (!value) return "-";
   const [h, m] = value.slice(0, 5).split(":");
   const hour = Number(h);
   if (Number.isNaN(hour)) return value;

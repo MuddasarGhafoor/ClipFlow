@@ -33,7 +33,7 @@ pub struct PlannedSlot {
 
 /// One entry of an override's `times` list. Either a bare `HH:MM`, which
 /// takes its type from the matching upload slot, or `HH:MM=video` to state
-/// the type outright — which is how a one-off upload the phase does not
+/// the type outright - which is how a one-off upload the phase does not
 /// normally make gets expressed.
 fn parse_time_entry(entry: &str) -> (String, Option<String>) {
     match entry.split_once('=') {
@@ -415,7 +415,7 @@ pub struct FreeSlot {
 }
 
 /// Every slot the phase plans, marked with whatever already occupies it.
-/// This is what the content form offers when you pick a date and time — the
+/// This is what the content form offers when you pick a date and time - the
 /// same `day_plan` the schedule is generated from, so the two never disagree.
 #[tauri::command]
 pub fn phase_free_slots(db: State<Db>, phase_id: i64) -> Result<Vec<FreeSlot>> {
