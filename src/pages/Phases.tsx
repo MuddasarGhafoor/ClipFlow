@@ -45,6 +45,7 @@ import {
   daysInRange,
   gridToOverrides,
   phaseToGrid,
+  remapOff,
 } from "../lib/upload-grid";
 import type {
   BulkContentItem,
@@ -469,7 +470,9 @@ function PhaseModal({
       notify("The end date must not be before the start date", "error");
       return;
     }
-    setColumns((cols) => buildColumns(details.shortsPerDay, details.videosPerDay, cols));
+    const next = buildColumns(details.shortsPerDay, details.videosPerDay, columns);
+    setOff(remapOff(columns, next, off));
+    setColumns(next);
     setStep(2);
   }
 
@@ -2013,7 +2016,7 @@ export default function Phases({ embedded }: { embedded?: boolean } = {}) {
       <ConfirmDialog
         open={confirmClear !== null}
         title="Clear generated plan"
-        message={`Remove every untouched “Pending” item in “${confirmClear?.name}”? Anything edited, uploaded, or given a URL is left alone.`}
+        message={`Remove the generated items in “${confirmClear?.name}” that you have not changed? Items you edited, added yourself or uploaded are kept.`}
         confirmLabel="Clear"
         onConfirm={() => confirmClear && clearGenerated.mutate(confirmClear.id)}
         onCancel={() => setConfirmClear(null)}

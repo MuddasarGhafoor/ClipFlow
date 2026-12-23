@@ -433,7 +433,31 @@ CREATE UNIQUE INDEX idx_content_series_number ON content(series_id, series_numbe
 
 PRAGMA foreign_keys = ON;
 "#,
+    // ---- v9: remember what Generate made ------------------------------
+    // "Clear generated" may only take back items nobody has touched, so the
+    // mark goes on with generation and comes off with the first edit. Older
+    // rows are marked when they arrived in one go and never changed since.
+    r#"
+ALTER TABLE content ADD COLUMN generated INTEGER NOT NULL DEFAULT 0;
+UPDATE content SET generated = 1
+ WHERE phase_id IS NOT NULL AND updated_at = created_at
+   AND EXISTS (SELECT 1 FROM content o
+                WHERE o.phase_id = content.phase_id
+                  AND o.created_at = content.created_at AND o.id <> content.id);
+"#,
+    // ---- v10: which titles were typed on an item ----------------------
+    // A bank title goes back when its item is renamed. One that only exists
+    // because it was typed on that item is replaced instead, or every fixed
+    // typo would be waiting in the bank as a free title.
+    r#"
+ALTER TABLE title_ideas ADD COLUMN typed INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
+
+/// The schema this build writes. A file above it came from a newer ClipFlow.
+pub fn schema_version() -> i64 {
+    MIGRATIONS.len() as i64
+}
 
 fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;

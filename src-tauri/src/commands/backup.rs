@@ -1,16 +1,18 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use tauri::State;
 
-use crate::commands::settings::get_value;
+use crate::commands::settings::{get_value, put_value};
 use crate::db::Db;
 use crate::error::{AppError, Result};
 use crate::models::BackupFile;
 use crate::with_conn;
 
-/// Where backups live: the configured folder, else `backups/` beside the DB.
+/// Where backups live: `backups/` beside the DB, or a folder of this channel's
+/// own inside the configured one, so channels sharing a folder never clean up
+/// or postpone each other's backups.
 fn backup_dir(db: &Db, conn: &Connection) -> Result<PathBuf> {
     let configured = get_value(conn, "backup_dir")?.unwrap_or_default();
     let dir = if configured.trim().is_empty() {
@@ -19,10 +21,46 @@ fn backup_dir(db: &Db, conn: &Connection) -> Result<PathBuf> {
             .map(|p| p.join("backups"))
             .ok_or_else(|| AppError::invalid("database path has no parent directory"))?
     } else {
-        PathBuf::from(configured)
+        let channel = db
+            .channel
+            .lock()
+            .map_err(|_| AppError::invalid("database lock poisoned"))?
+            .clone()
+            .ok_or_else(|| AppError::invalid("no channel is open - pick one first"))?;
+        PathBuf::from(configured).join(format!("clipflow-{channel}"))
     };
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
+}
+
+/// Only files this app named itself: `clipflow-YYYYMMDD-HHMMSS[-label].db`.
+/// Anything else in the folder belongs to someone else and is never touched.
+pub fn is_backup_name(name: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix("clipflow-")
+        .and_then(|r| r.strip_suffix(".db"))
+    else {
+        return false;
+    };
+    let b = rest.as_bytes();
+    b.len() >= 15
+        && b[..8].iter().all(u8::is_ascii_digit)
+        && b[8] == b'-'
+        && b[9..15].iter().all(u8::is_ascii_digit)
+        && (b.len() == 15 || b[15] == b'-')
+}
+
+/// A name nothing in `dir` has yet. Two copies made within one second would
+/// clash, so the later one takes the next free second.
+fn free_name(dir: &Path, label: &str) -> PathBuf {
+    let mut at = Local::now();
+    loop {
+        let path = dir.join(format!("clipflow-{}{label}.db", at.format("%Y%m%d-%H%M%S")));
+        if !path.exists() {
+            return path;
+        }
+        at += chrono::Duration::seconds(1);
+    }
 }
 
 fn file_info(path: &Path) -> Result<BackupFile> {
@@ -42,12 +80,13 @@ fn file_info(path: &Path) -> Result<BackupFile> {
     })
 }
 
-fn prune(dir: &Path, keep: usize) -> Result<()> {
+pub fn prune(dir: &Path, keep: usize) -> Result<()> {
     if keep == 0 {
         return Ok(());
     }
     let mut files = collect(dir)?;
-    files.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    // The name carries the time it was made, which copying a file cannot change.
+    files.sort_by(|a, b| b.name.cmp(&a.name));
     for f in files.into_iter().skip(keep) {
         let _ = std::fs::remove_file(&f.path);
     }
@@ -62,7 +101,11 @@ fn collect(dir: &Path) -> Result<Vec<BackupFile>> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) == Some("db") {
+        let ours = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_backup_name);
+        if ours && path.is_file() {
             out.push(file_info(&path)?);
         }
     }
@@ -79,20 +122,22 @@ pub fn list_backups(db: State<Db>) -> Result<Vec<BackupFile>> {
 
 #[tauri::command]
 pub fn create_backup(db: State<Db>, label: Option<String>) -> Result<BackupFile> {
+    create_backup_inner(&db, label)
+}
+
+pub fn create_backup_inner(db: &Db, label: Option<String>) -> Result<BackupFile> {
     let conn = with_conn!(db);
-    let dir = backup_dir(&db, &conn)?;
-    let stamp = Local::now().format("%Y%m%d-%H%M%S");
+    let dir = backup_dir(db, &conn)?;
     let slug = label
         .unwrap_or_default()
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '-' })
         .collect::<String>();
-    let name = if slug.trim_matches('-').is_empty() {
-        format!("clipflow-{stamp}.db")
-    } else {
-        format!("clipflow-{stamp}-{}.db", slug.trim_matches('-'))
+    let label = match slug.trim_matches('-') {
+        "" => String::new(),
+        text => format!("-{text}"),
     };
-    let target = dir.join(&name);
+    let target = free_name(&dir, &label);
 
     // VACUUM INTO writes a clean, consistent copy without stopping the app.
     conn.execute(
@@ -105,66 +150,122 @@ pub fn create_backup(db: State<Db>, label: Option<String>) -> Result<BackupFile>
         .unwrap_or(10);
     prune(&dir, keep)?;
 
-    crate::commands::log(&conn, "backup", None, "create", &name);
+    crate::commands::log(&conn, "backup", None, "create", &target.to_string_lossy());
     file_info(&target)
 }
 
-/// Replace the live database with a backup. The current database is first
-/// copied aside as `*-before-restore.db` so a bad restore is recoverable.
-#[tauri::command]
-pub fn restore_backup(db: State<Db>, path: String) -> Result<String> {
-    let source = PathBuf::from(&path);
-    if !source.exists() {
-        return Err(AppError::not_found(format!("backup file {path}")));
+/// Copy `source` to `staged` and prove it is a usable ClipFlow database, fully
+/// migrated, before anything live is touched.
+fn stage_restore(source: &Path, staged: &Path) -> Result<()> {
+    let bad = |_| AppError::invalid("that file is not a ClipFlow backup");
+    let conn = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(bad)?;
+    let tables: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'
+                AND name IN ('settings', 'phases', 'playlists', 'content')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(bad)?;
+    if tables != 4 || version < 1 {
+        return Err(AppError::invalid("that file is not a ClipFlow backup"));
     }
-
-    if !db.is_open() {
-        return Err(AppError::invalid("no channel is open — pick one first"));
+    if version > crate::db::schema_version() {
+        return Err(AppError::invalid(
+            "that backup was made by a newer version of ClipFlow",
+        ));
     }
-    let live = db.file()?;
-    let mut guard = db
-        .conn
-        .lock()
-        .map_err(|_| AppError::invalid("database lock poisoned"))?;
+    // Also folds in a -wal, should the file be another channel's live database.
+    conn.execute("VACUUM INTO ?1", [staged.to_string_lossy().to_string()])?;
+    drop(conn);
 
-    let dir = {
-        let configured = get_value(&guard, "backup_dir")?.unwrap_or_default();
-        if configured.trim().is_empty() {
-            live.parent()
-                .map(|p| p.join("backups"))
-                .ok_or_else(|| AppError::invalid("database path has no parent directory"))?
-        } else {
-            PathBuf::from(configured)
-        }
-    };
-    std::fs::create_dir_all(&dir)?;
-
-    let safety = dir.join(format!(
-        "clipflow-{}-before-restore.db",
-        Local::now().format("%Y%m%d-%H%M%S")
-    ));
-    guard.execute("VACUUM INTO ?1", [safety.to_string_lossy().to_string()])?;
-
-    // Close the live connection before swapping the file underneath it.
-    let placeholder = Connection::open_in_memory()?;
-    let old = std::mem::replace(&mut *guard, placeholder);
-    old.close().map_err(|(_, e)| AppError::Db(e))?;
-
-    for suffix in ["-wal", "-shm"] {
-        let side = PathBuf::from(format!("{}{suffix}", live.to_string_lossy()));
-        let _ = std::fs::remove_file(side);
+    let copy = crate::db::open_connection(staged)?;
+    let check: String = copy.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    if check != "ok" {
+        return Err(AppError::invalid("that backup is damaged"));
     }
-    std::fs::copy(&source, &live)?;
-
-    // Migrates on the way in, so a backup taken by an older build still works.
-    *guard = crate::db::open_connection(&live)?;
-
-    Ok(safety.to_string_lossy().to_string())
+    copy.pragma_update(None, "journal_mode", "DELETE")?;
+    copy.close().map_err(|(_, e)| AppError::Db(e))
 }
 
+fn remove_with_sides(path: &Path) {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.to_string_lossy()));
+    }
+}
+
+/// Replace the live database with a backup. The backup is checked first, and
+/// the current database is copied aside as `*-before-restore.db`, so a wrong
+/// file changes nothing and a wrong choice can be undone.
 #[tauri::command]
-pub fn delete_backup(path: String) -> Result<()> {
-    std::fs::remove_file(PathBuf::from(path))?;
+pub fn restore_backup(db: State<Db>, path: String) -> Result<String> {
+    restore_backup_inner(&db, Path::new(&path))
+}
+
+pub fn restore_backup_inner(db: &Db, source: &Path) -> Result<String> {
+    if !source.is_file() {
+        return Err(AppError::not_found(format!(
+            "backup file {}",
+            source.display()
+        )));
+    }
+    let mut guard = with_conn!(db);
+    let live = db.file()?;
+
+    let staged = live.with_extension("restoring");
+    remove_with_sides(&staged);
+    if let Err(err) = stage_restore(source, &staged) {
+        remove_with_sides(&staged);
+        return Err(err);
+    }
+
+    let swapped = (|| -> Result<PathBuf> {
+        let safety = free_name(&backup_dir(db, &guard)?, "-before-restore");
+        guard.execute("VACUUM INTO ?1", [safety.to_string_lossy().to_string()])?;
+
+        // The lock and the backup folder belong to this channel on this
+        // computer, not to whatever the backup happened to hold.
+        let password = get_value(&guard, "password_hash")?.unwrap_or_default();
+        let folder = get_value(&guard, "backup_dir")?.unwrap_or_default();
+
+        // Close the live connection before swapping the file underneath it.
+        let old = std::mem::replace(&mut *guard, Connection::open_in_memory()?);
+        old.close().map_err(|(_, e)| AppError::Db(e))?;
+        let renamed = std::fs::rename(&staged, &live);
+        if renamed.is_ok() {
+            for suffix in ["-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", live.to_string_lossy()));
+            }
+        }
+        // Reopened either way: a failed swap leaves the old file in place.
+        *guard = crate::db::open_connection(&live)?;
+        renamed?;
+        put_value(&guard, "password_hash", &password)?;
+        put_value(&guard, "backup_dir", &folder)?;
+        Ok(safety)
+    })();
+    remove_with_sides(&staged);
+    Ok(swapped?.to_string_lossy().to_string())
+}
+
+/// Delete one of this channel's backups - and nothing else on the disk.
+#[tauri::command]
+pub fn delete_backup(db: State<Db>, path: String) -> Result<()> {
+    delete_backup_inner(&db, &path)
+}
+
+pub fn delete_backup_inner(db: &Db, path: &str) -> Result<()> {
+    let conn = with_conn!(db);
+    let known = collect(&backup_dir(db, &conn)?)?
+        .into_iter()
+        .any(|f| f.path == path);
+    if !known {
+        return Err(AppError::not_found("that backup"));
+    }
+    std::fs::remove_file(path)?;
     Ok(())
 }
 

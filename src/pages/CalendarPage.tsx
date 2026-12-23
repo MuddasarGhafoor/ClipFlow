@@ -84,8 +84,12 @@ export default function CalendarPage() {
 
   const days: CalendarDay[] = data ?? [];
   const selectedDay = days.find((d) => d.date === selected);
-  const total = days.reduce((n, d) => n + d.items.length, 0);
-  const done = days.reduce((n, d) => n + d.items.filter(isDone).length, 0);
+  // The grid also shows the ends of the neighbouring months.
+  const monthItems = days
+    .filter((d) => d.date.slice(0, 7) === anchor.slice(0, 7))
+    .flatMap((d) => d.items);
+  const total = monthItems.length;
+  const done = monthItems.filter(isDone).length;
 
   return (
     <>

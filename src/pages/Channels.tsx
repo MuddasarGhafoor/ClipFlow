@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2, Tv } from "lucide-react";
+import { Lock, Pencil, Plus, Trash2, Tv } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -121,6 +121,11 @@ export default function Channels({ onOpened }: { onOpened: () => void }) {
   const [editing, setEditing] = useState<Channel | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<ChannelCard | null>(null);
+  const [password, setPassword] = useState("");
+  const closeDelete = () => {
+    setConfirmDelete(null);
+    setPassword("");
+  };
 
   const { data: channels, isPending } = useQuery({
     queryKey: ["channels"],
@@ -133,7 +138,8 @@ export default function Channels({ onOpened }: { onOpened: () => void }) {
       // Everything cached belongs to the channel we just left. Seed the new
       // one straight after, so the app switches over on this render instead of
       // showing a blank frame while it asks the backend what it just told it.
-      queryClient.clear();
+      // The channel entry itself stays: the settings and the lock hang on it.
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "channel" });
       queryClient.setQueryData(["channel", "current"], channel);
       onOpened();
     },
@@ -141,10 +147,10 @@ export default function Channels({ onOpened }: { onOpened: () => void }) {
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) => api.deleteChannel(id),
+    mutationFn: (id: string) => api.deleteChannel(id, password || undefined),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["channels"] });
-      setConfirmDelete(null);
+      closeDelete();
       notify("Channel deleted", "success");
     },
     onError: (err) => notify(errorMessage(err), "error"),
@@ -203,6 +209,9 @@ export default function Channels({ onOpened }: { onOpened: () => void }) {
                     <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold">
                       {c.name}
                     </h2>
+                    {c.locked && (
+                      <Lock size={13} className="mt-1 shrink-0 text-fg-subtle" />
+                    )}
                     {c.lastOpened && (
                       <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent">
                         Last used
@@ -277,8 +286,20 @@ export default function Channels({ onOpened }: { onOpened: () => void }) {
           "item",
         )}, its phases, series, playlists and backups? This cannot be undone.`}
         onConfirm={() => confirmDelete && remove.mutate(confirmDelete.id)}
-        onCancel={() => setConfirmDelete(null)}
-      />
+        onCancel={closeDelete}
+        confirmDisabled={confirmDelete?.locked && !password}
+      >
+        {confirmDelete?.locked && (
+          <Input
+            autoFocus
+            type="password"
+            className="mt-3"
+            placeholder="Channel password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

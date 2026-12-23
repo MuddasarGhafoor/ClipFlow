@@ -36,6 +36,8 @@ pub struct ChannelCard {
     pub phase_count: i64,
     pub size_bytes: u64,
     pub last_opened: bool,
+    /// A password guards this channel.
+    pub locked: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -92,7 +94,10 @@ impl Channels {
         std::fs::create_dir_all(&self.root)?;
         let json = serde_json::to_string_pretty(registry)
             .map_err(|e| AppError::invalid(format!("could not write channels.json: {e}")))?;
-        std::fs::write(self.registry_path(), json)?;
+        // Written beside and swapped in, so a crash never leaves half a file.
+        let draft = self.root.join("channels.json.tmp");
+        std::fs::write(&draft, json)?;
+        std::fs::rename(&draft, self.registry_path())?;
         Ok(())
     }
 
@@ -131,6 +136,18 @@ pub fn peek(path: &Path) -> (i64, i64, u64) {
         count("SELECT COUNT(*) FROM phases"),
         size,
     )
+}
+
+/// The channel's stored password hash, or nothing when it has none. Unlike the
+/// counts this must not guess: a database that cannot be read is an error, not
+/// an unlocked channel.
+pub fn stored_password(path: &Path) -> Result<Option<String>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let conn = rusqlite::Connection::open(path)?;
+    let hash = crate::commands::settings::get_value(&conn, "password_hash")?;
+    Ok(hash.filter(|h| !h.is_empty()))
 }
 
 /// First run after the update: the single database this app used to keep

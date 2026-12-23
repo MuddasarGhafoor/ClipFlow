@@ -1296,3 +1296,294 @@ fn a_closed_handle_refuses_to_hand_out_a_connection() {
     let db = crate::db::Db::closed().unwrap();
     assert!(!db.is_open(), "nothing is open until a channel is picked");
 }
+
+// ------------------------------------------------------------- backups
+
+/// A folder of its own per test, and an open channel inside it.
+fn open_channel(tag: &str) -> (std::path::PathBuf, crate::db::Db) {
+    let root = std::env::temp_dir().join(format!("clipflow-{tag}-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let db = crate::db::Db::closed().unwrap();
+    db.attach("ch-one", &root.join("clipflow.db")).unwrap();
+    (root, db)
+}
+
+fn phase_names(db: &crate::db::Db) -> Vec<String> {
+    list_phases_inner(&db.conn.lock().unwrap(), true)
+        .unwrap()
+        .into_iter()
+        .map(|p| p.name)
+        .collect()
+}
+
+#[test]
+fn cleaning_up_old_backups_leaves_other_files_alone() {
+    use crate::commands::backup::{is_backup_name, prune};
+    assert!(is_backup_name("clipflow-20260818-153000.db"));
+    assert!(is_backup_name("clipflow-20260818-153000-auto.db"));
+    for other in ["photos.db", "clipflow.db", "clipflow-demo-backup.db", "clipflow-20260818-153000.txt"] {
+        assert!(!is_backup_name(other), "{other}");
+    }
+
+    let (root, _db) = open_channel("prune");
+    let dir = root.join("mine");
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in [
+        "photos.db",
+        "clipflow-20260101-000000.db",
+        "clipflow-20260102-000000-auto.db",
+        "clipflow-20260103-000000.db",
+    ] {
+        std::fs::write(dir.join(name), "x").unwrap();
+    }
+    prune(&dir, 1).unwrap();
+    assert!(dir.join("photos.db").exists(), "someone else's file survives");
+    assert!(dir.join("clipflow-20260103-000000.db").exists());
+    assert!(!dir.join("clipflow-20260102-000000-auto.db").exists());
+    assert!(!dir.join("clipflow-20260101-000000.db").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn channels_sharing_a_backup_folder_stay_apart() {
+    use crate::commands::backup::{create_backup_inner, delete_backup_inner};
+    use crate::commands::settings::put_value;
+    let (root, one) = open_channel("shared");
+    let two = crate::db::Db::closed().unwrap();
+    two.attach("ch-two", &root.join("two.db")).unwrap();
+    let shared = root.join("shared").to_string_lossy().to_string();
+    for db in [&one, &two] {
+        let conn = db.conn.lock().unwrap();
+        put_value(&conn, "backup_dir", &shared).unwrap();
+        put_value(&conn, "auto_backup_keep", "1").unwrap();
+    }
+    let a = create_backup_inner(&one, Some("a".into())).unwrap();
+    let b = create_backup_inner(&two, Some("b".into())).unwrap();
+    assert!(std::path::Path::new(&a.path).exists());
+    assert!(std::path::Path::new(&b.path).exists());
+
+    assert!(delete_backup_inner(&one, &b.path).is_err(), "not this channel's");
+    assert!(delete_backup_inner(&one, &root.join("two.db").to_string_lossy()).is_err());
+    delete_backup_inner(&one, &a.path).unwrap();
+    assert!(!std::path::Path::new(&a.path).exists());
+    drop((one, two));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn restoring_swaps_the_data_and_keeps_a_way_back() {
+    use crate::commands::backup::{create_backup_inner, restore_backup_inner};
+    use crate::commands::settings::{get_value, put_value};
+    let (root, db) = open_channel("restore");
+    create_phase_inner(
+        &mut db.conn.lock().unwrap(),
+        &phase_input("Old", "2026-08-01", "2026-08-02"),
+    )
+    .unwrap();
+    let backup = create_backup_inner(&db, None).unwrap();
+    create_phase_inner(
+        &mut db.conn.lock().unwrap(),
+        &phase_input("New", "2026-08-03", "2026-08-04"),
+    )
+    .unwrap();
+    put_value(&db.conn.lock().unwrap(), "password_hash", "salt$hash").unwrap();
+
+    let safety = restore_backup_inner(&db, std::path::Path::new(&backup.path)).unwrap();
+    assert_eq!(phase_names(&db), ["Old"]);
+    assert_eq!(
+        get_value(&db.conn.lock().unwrap(), "password_hash").unwrap().as_deref(),
+        Some("salt$hash"),
+        "restoring must not take the lock off"
+    );
+    restore_backup_inner(&db, std::path::Path::new(&safety)).unwrap();
+    assert_eq!(phase_names(&db), ["Old", "New"]);
+    drop(db);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn restoring_a_wrong_file_changes_nothing() {
+    use crate::commands::backup::restore_backup_inner;
+    let (root, db) = open_channel("wrong");
+    create_phase_inner(
+        &mut db.conn.lock().unwrap(),
+        &phase_input("Mine", "2026-08-01", "2026-08-02"),
+    )
+    .unwrap();
+
+    let text = root.join("text.db");
+    std::fs::write(&text, "this is not a database at all, not even close").unwrap();
+    let foreign = root.join("foreign.db");
+    rusqlite::Connection::open(&foreign)
+        .unwrap()
+        .execute_batch("CREATE TABLE photos (id INTEGER); PRAGMA user_version = 3;")
+        .unwrap();
+    let newer = root.join("newer.db");
+    {
+        let conn = crate::db::open_connection(&newer).unwrap();
+        conn.pragma_update(None, "user_version", 999i64).unwrap();
+    }
+    for file in [&text, &foreign, &newer, &root.join("missing.db")] {
+        assert!(restore_backup_inner(&db, file).is_err(), "{}", file.display());
+        assert_eq!(phase_names(&db), ["Mine"]);
+    }
+    assert!(!root.join("clipflow.restoring").exists());
+    drop(db);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// ----------------------------------------------------- clear generated
+
+#[test]
+fn clearing_a_generated_plan_keeps_edited_and_hand_made_items() {
+    use crate::commands::schedule::clear_generated_inner;
+    let mut conn = test_conn().unwrap();
+    let phase = create_phase_inner(&mut conn, &phase_input("P", "2026-08-01", "2026-08-02")).unwrap();
+    generate_schedule_inner(&mut conn, &generate_request(phase)).unwrap();
+    let ids: Vec<i64> = query_content(&conn, &ContentFilter::default())
+        .unwrap()
+        .items
+        .iter()
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(ids.len(), 6);
+
+    let edit = ContentInput { title: Some("Mine now".into()), ..Default::default() };
+    update_content_inner(&conn, ids[0], &edit).unwrap();
+    let by_hand = insert_content(
+        &conn,
+        &ContentInput {
+            title: Some("By hand".into()),
+            phase_id: Some(Some(phase)),
+            planned_date: Some(Some("2026-08-01".into())),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(clear_generated_inner(&mut conn, phase, None, None).unwrap(), 5);
+    let left: Vec<i64> = query_content(&conn, &ContentFilter::default())
+        .unwrap()
+        .items
+        .iter()
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(left.len(), 2);
+    assert!(left.contains(&ids[0]) && left.contains(&by_hand));
+}
+
+// ------------------------------------------------- editing an item
+
+fn free_titles(conn: &rusqlite::Connection, series: i64) -> Vec<String> {
+    crate::commands::series::list_title_ideas_inner(conn, Some(series), Some(true))
+        .unwrap()
+        .into_iter()
+        .map(|i| i.body)
+        .collect()
+}
+
+#[test]
+fn a_bank_title_picked_while_editing_is_marked_used() {
+    use crate::commands::series::{add_used_title_idea_inner, list_title_ideas_inner};
+    let conn = test_conn().unwrap();
+    let series = make_series(&conn, "Maze");
+    add_title_ideas_inner(&conn, Some(series), &["One".into(), "Two".into()]).unwrap();
+    let ideas = list_title_ideas_inner(&conn, Some(series), None).unwrap();
+    let pick = |i: usize| ContentInput {
+        title: Some(ideas[i].body.clone()),
+        series_id: Some(Some(series)),
+        title_idea_id: Some(ideas[i].id),
+        ..Default::default()
+    };
+    let id = insert_content(&conn, &ContentInput::default()).unwrap();
+
+    update_content_inner(&conn, id, &pick(0)).unwrap();
+    assert_eq!(free_titles(&conn, series), ["Two"]);
+    update_content_inner(&conn, id, &pick(1)).unwrap();
+    assert_eq!(free_titles(&conn, series), ["One"], "the first one goes back");
+
+    // Typing over it frees the bank title, and fixing a typo leaves no trace.
+    for title in ["Tpyo", "Typo"] {
+        let typed = ContentInput { title: Some(title.into()), ..Default::default() };
+        update_content_inner(&conn, id, &typed).unwrap();
+        add_used_title_idea_inner(&conn, series, title, Some(id)).unwrap();
+    }
+    assert_eq!(free_titles(&conn, series), ["One", "Two"]);
+    assert_eq!(list_title_ideas_inner(&conn, Some(series), None).unwrap().len(), 3);
+
+    // A status change alone must not give anything back.
+    let status = ContentInput { status: Some("ready".into()), ..Default::default() };
+    update_content_inner(&conn, id, &status).unwrap();
+    assert_eq!(free_titles(&conn, series), ["One", "Two"]);
+
+    // A second item with the same title does not take over the claim.
+    let other = insert_content(&conn, &ContentInput::default()).unwrap();
+    add_used_title_idea_inner(&conn, series, "typo", Some(other)).unwrap();
+    release_ideas_for(&conn, &[other]).unwrap();
+    assert_eq!(free_titles(&conn, series), ["One", "Two"]);
+}
+
+#[test]
+fn switching_between_short_and_video_takes_a_free_number() {
+    let conn = test_conn().unwrap();
+    let make = |kind: &str| {
+        let input = ContentInput { content_type: Some(kind.into()), ..Default::default() };
+        insert_content(&conn, &input).unwrap()
+    };
+    let short = make("short");
+    make("video");
+    let to_video = ContentInput { content_type: Some("video".into()), ..Default::default() };
+    let moved = update_content_inner(&conn, short, &to_video).unwrap();
+    assert_eq!((moved.content_type.as_str(), moved.content_number), ("video", 2));
+}
+
+#[test]
+fn a_channel_with_a_password_is_not_deleted_without_it() {
+    use crate::commands::channels::delete_channel_inner;
+    let root = std::env::temp_dir().join(format!("clipflow-lock-{}", uuid::Uuid::new_v4()));
+    let channels = crate::channels::Channels::new(root.clone());
+    let channel = |id: &str| crate::channels::Channel {
+        id: id.into(),
+        name: id.into(),
+        description: String::new(),
+        color: String::new(),
+        created_at: String::new(),
+    };
+    channels
+        .write(&crate::channels::Registry {
+            channels: vec![channel("ch-locked"), channel("ch-open")],
+            last_opened: None,
+        })
+        .unwrap();
+    for (id, password) in [("ch-locked", "hunter22"), ("ch-open", "")] {
+        let conn = crate::db::open_connection(&channels.db_path(id)).unwrap();
+        crate::commands::settings::set_password_inner(&conn, None, password).unwrap();
+    }
+
+    let db = crate::db::Db::closed().unwrap();
+    assert!(delete_channel_inner(&db, &channels, "ch-locked", None).is_err());
+    assert!(delete_channel_inner(&db, &channels, "ch-locked", Some("wrong")).is_err());
+    assert!(channels.db_path("ch-locked").exists());
+    delete_channel_inner(&db, &channels, "ch-open", None).unwrap();
+    delete_channel_inner(&db, &channels, "ch-locked", Some("hunter22")).unwrap();
+    assert!(channels.read().unwrap().channels.is_empty());
+    assert!(!channels.db_path("ch-locked").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cancelled_items_are_not_remaining() {
+    let conn = test_conn().unwrap();
+    for status in ["pending", "ready", "scheduled", "published", "cancelled", "cancelled"] {
+        let input = ContentInput {
+            content_type: Some("short".into()),
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        insert_content(&conn, &input).unwrap();
+    }
+    let report = crate::commands::stats::report_bundle_inner(&conn, None, None).unwrap();
+    assert_eq!((report.total_content, report.total_done, report.total_remaining), (6, 2, 2));
+    let shorts = &report.type_progress[0];
+    assert_eq!((shorts.planned, shorts.done, shorts.remaining), (4, 2, 2));
+}

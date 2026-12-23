@@ -97,8 +97,12 @@ pub fn verify_password(db: State<Db>, password: String) -> Result<bool> {
     if stored.is_empty() {
         return Ok(true);
     }
+    Ok(password_matches(&stored, &password))
+}
+
+pub fn password_matches(stored: &str, password: &str) -> bool {
     let salt = stored.split('$').next().unwrap_or("");
-    Ok(hash_password(&password, salt) == stored)
+    hash_password(password, salt) == stored
 }
 
 #[tauri::command]
@@ -108,26 +112,30 @@ pub fn set_password(
     new_password: String,
 ) -> Result<()> {
     let conn = with_conn!(db);
-    let stored = get_value(&conn, "password_hash")?.unwrap_or_default();
+    set_password_inner(&conn, current.as_deref(), &new_password)
+}
+
+pub fn set_password_inner(
+    conn: &Connection,
+    current: Option<&str>,
+    new_password: &str,
+) -> Result<()> {
+    let stored = get_value(conn, "password_hash")?.unwrap_or_default();
     if !stored.is_empty() {
-        let salt = stored.split('$').next().unwrap_or("");
-        let ok = current
-            .as_ref()
-            .map(|c| hash_password(c, salt) == stored)
-            .unwrap_or(false);
+        let ok = current.is_some_and(|c| password_matches(&stored, c));
         if !ok {
             return Err(AppError::invalid("current password is incorrect"));
         }
     }
     if new_password.is_empty() {
-        put_value(&conn, "password_hash", "")?;
+        put_value(conn, "password_hash", "")?;
         return Ok(());
     }
     if new_password.len() < 4 {
         return Err(AppError::invalid("password must be at least 4 characters"));
     }
     let salt = uuid::Uuid::new_v4().simple().to_string();
-    put_value(&conn, "password_hash", &hash_password(&new_password, &salt))
+    put_value(conn, "password_hash", &hash_password(new_password, &salt))
 }
 
 #[tauri::command]

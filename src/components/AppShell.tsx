@@ -59,30 +59,33 @@ const NAV = [
   },
 ];
 
-export function Sidebar() {
-  const { pathname } = useLocation();
+/**
+ * Leave the channel now, not when the backend gets back to us. Writing the
+ * current channel to null swaps the whole app over to the picker on this
+ * render, which also unmounts every channel-scoped query - waiting on the
+ * round trip first left the old screen up while its queries failed one by
+ * one against a database that was already closing.
+ */
+export function useSwitchChannel() {
   const queryClient = useQueryClient();
-  const [exportOpen, setExportOpen] = useState(false);
-  const { data: channel } = useQuery({
-    queryKey: ["channel", "current"],
-    queryFn: api.currentChannel,
-    staleTime: Infinity,
-  });
-
-  /**
-   * Leave the channel now, not when the backend gets back to us. Writing the
-   * current channel to null swaps the whole app over to the picker on this
-   * render, which also unmounts every channel-scoped query — waiting on the
-   * round trip first left the old screen up while its queries failed one by
-   * one against a database that was already closing.
-   */
-  const switchChannel = () => {
+  return () => {
     queryClient.setQueryData(["channel", "current"], null);
     api.closeChannel().catch(() => undefined);
     // Nothing is evicted here on purpose: the picker's own query is already in
     // flight by now, and clearing the cache underneath it leaves it pending for
     // ever. Opening a channel wipes the cache, which is the moment that matters.
   };
+}
+
+export function Sidebar() {
+  const { pathname } = useLocation();
+  const switchChannel = useSwitchChannel();
+  const [exportOpen, setExportOpen] = useState(false);
+  const { data: channel } = useQuery({
+    queryKey: ["channel", "current"],
+    queryFn: api.currentChannel,
+    staleTime: Infinity,
+  });
 
   return (
     <aside className="flex w-48 shrink-0 flex-col border-r border-border bg-surface">

@@ -447,6 +447,8 @@ export function ConfirmDialog({
   message,
   confirmLabel = "Delete",
   destructive = true,
+  confirmDisabled,
+  children,
   onConfirm,
   onCancel,
 }: {
@@ -455,6 +457,9 @@ export function ConfirmDialog({
   message: ReactNode;
   confirmLabel?: string;
   destructive?: boolean;
+  confirmDisabled?: boolean;
+  /** Anything the question needs answered first, under the message. */
+  children?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -463,13 +468,18 @@ export function ConfirmDialog({
       footer={
         <>
           <Button onClick={onCancel}>Cancel</Button>
-          <Button variant={destructive ? "danger" : "primary"} onClick={onConfirm}>
+          <Button
+            variant={destructive ? "danger" : "primary"}
+            disabled={confirmDisabled}
+            onClick={onConfirm}
+          >
             {confirmLabel}
           </Button>
         </>
       }
     >
       <p className="text-[13px] leading-relaxed text-fg-muted">{message}</p>
+      {children}
     </Modal>
   );
 }

@@ -263,9 +263,11 @@ export function ContentEditor({
             <Field label="Series">
               <Select
                 value={draft.seriesId ?? ""}
-                onChange={(e) =>
-                  set("seriesId", e.target.value === "" ? null : Number(e.target.value))
-                }
+                onChange={(e) => {
+                  set("seriesId", e.target.value === "" ? null : Number(e.target.value));
+                  // A title picked from one series' bank is just text in another.
+                  setClaimedIdea(null);
+                }}
               >
                 <option value="">No series</option>
                 {seriesList?.map((s) => (

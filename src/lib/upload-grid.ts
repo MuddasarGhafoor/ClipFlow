@@ -4,12 +4,14 @@ import type {
   PhaseDayOverrideInput,
   PhaseSlotInput,
 } from "./types";
-import { addDays, daysBetween } from "./utils";
+import { addDays, daysBetween, weekdayIndex } from "./utils";
 
 /** One column of the upload grid: a type and the time it goes out. */
 export interface Column {
   contentType: ContentType;
   slotTime: string;
+  /** The series this upload time belongs to, carried through an edit. */
+  seriesId?: number | null;
 }
 
 /** A one-off upload on a single day, at a time the phase has no column for. */
@@ -63,9 +65,36 @@ export function buildColumns(
       out.push({
         contentType: type,
         slotTime: kept[i]?.slotTime ?? defaultTime(ladder),
+        seriesId: kept[i]?.seriesId ?? null,
       });
       ladder++;
     }
+  }
+  return out;
+}
+
+/**
+ * Carry cleared circles over to a new set of columns. They are keyed by column
+ * position, and changing the per-day counts moves the columns: the second
+ * Short has to stay the second Short, the first video the first video.
+ */
+export function remapOff(before: Column[], after: Column[], off: OffSet): OffSet {
+  const nth = (cols: Column[], index: number) =>
+    cols.slice(0, index).filter((c) => c.contentType === cols[index].contentType).length;
+  const moved = new Map<number, number>();
+  before.forEach((col, i) => {
+    const rank = nth(before, i);
+    const to = after.findIndex(
+      (c, j) => c.contentType === col.contentType && nth(after, j) === rank,
+    );
+    if (to !== -1) moved.set(i, to);
+  });
+
+  const out: OffSet = new Set();
+  for (const key of off) {
+    const [day, index] = key.split("|");
+    const to = moved.get(Number(index));
+    if (to !== undefined) out.add(cellKey(day, to));
   }
   return out;
 }
@@ -141,14 +170,28 @@ export interface GridState {
  * against the columns one by one; whatever is left over is an extra upload.
  */
 export function phaseToGrid(phase: Phase): GridState {
-  const columns: Column[] = [
+  const slots = [
     ...phase.slots.filter((s) => s.contentType === "short"),
     ...phase.slots.filter((s) => s.contentType === "video"),
-  ].map((s) => ({ contentType: s.contentType, slotTime: s.slotTime }));
+  ];
+  const columns: Column[] = slots.map((s) => ({
+    contentType: s.contentType,
+    slotTime: s.slotTime,
+    seriesId: s.seriesId,
+  }));
 
   const off: OffSet = new Set();
   const extras: Record<string, Extra[]> = {};
   const notes: Record<string, string> = {};
+
+  // A slot that only runs on some weekdays is cleared on the others.
+  const special = new Set(phase.overrides.map((o) => o.day));
+  for (const day of daysInRange(phase.startDate, phase.endDate)) {
+    if (special.has(day)) continue;
+    slots.forEach((s, i) => {
+      if (!(s.daysMask & (1 << weekdayIndex(day)))) off.add(cellKey(day, i));
+    });
+  }
 
   for (const over of phase.overrides) {
     if (over.note) notes[over.day] = over.note;
@@ -197,6 +240,6 @@ export function columnsToSlots(columns: Column[]): PhaseSlotInput[] {
     slotTime: c.slotTime,
     // The grid decides which days run, so the weekday mask stays wide open.
     daysMask: 127,
-    seriesId: null,
+    seriesId: c.seriesId ?? null,
   }));
 }

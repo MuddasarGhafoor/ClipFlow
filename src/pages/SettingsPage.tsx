@@ -256,7 +256,7 @@ export default function SettingsPage() {
             </Row>
             <Row
               label="Backup folder"
-              hint={settings.backup_dir || "A “backups” folder beside the database"}
+              hint={settings.backup_dir || 'A "backups" folder beside the database'}
             >
               <div className="flex gap-1.5">
                 {settings.backup_dir ? (

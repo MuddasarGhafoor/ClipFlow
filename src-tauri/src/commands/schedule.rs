@@ -3,7 +3,7 @@ use std::collections::{HashMap, VecDeque};
 use rusqlite::{params, Connection};
 use tauri::State;
 
-use crate::commands::content::{insert_content, next_number};
+use crate::commands::content::{insert_content, mark_generated, next_number};
 use crate::commands::log;
 use crate::commands::phases::{get_phase, load_slots};
 use crate::commands::series::{next_series_number_inner, series_label};
@@ -63,7 +63,9 @@ fn override_plan(slots: &[PhaseSlot], over: &PhaseDayOverride) -> Vec<PlannedSlo
         for (time, forced) in entries {
             // A stated type wins; otherwise the slot at that time decides, and
             // a time the phase never uses falls back to a Short.
-            let matching = slots.iter().find(|s| s.slot_time == time);
+            let matching = slots.iter().find(|s| {
+                s.slot_time == time && forced.as_ref().is_none_or(|kind| *kind == s.content_type)
+            });
             plan.push(PlannedSlot {
                 content_type: forced
                     .or_else(|| matching.map(|s| s.content_type.clone()))
@@ -312,7 +314,8 @@ pub fn generate_schedule_inner(
                     title_idea_id: idea.as_ref().map(|(id, _)| *id),
                     ..Default::default()
                 };
-                insert_content(&tx, &input)?;
+                let id = insert_content(&tx, &input)?;
+                mark_generated(&tx, id)?;
                 *existing
                     .entry((date.clone(), slot.content_type.clone()))
                     .or_insert(0) += 1;
@@ -345,8 +348,8 @@ pub fn generate_schedule_inner(
     })
 }
 
-/// Remove generated-but-untouched content for a phase (still `planned`,
-/// never uploaded). Used to redo a generation run.
+/// Take back what Generate made in a phase and nobody has touched since.
+/// Items added by hand, edited or uploaded all stay.
 #[tauri::command]
 pub fn clear_generated(
     db: State<Db>,
@@ -355,6 +358,15 @@ pub fn clear_generated(
     to: Option<String>,
 ) -> Result<i64> {
     let mut conn = with_conn!(db);
+    clear_generated_inner(&mut conn, phase_id, from, to)
+}
+
+pub fn clear_generated_inner(
+    conn: &mut Connection,
+    phase_id: i64,
+    from: Option<String>,
+    to: Option<String>,
+) -> Result<i64> {
     let from = from.unwrap_or_else(|| "0000-01-01".into());
     let to = to.unwrap_or_else(|| "9999-12-31".into());
     let tx = conn.transaction()?;
@@ -362,8 +374,9 @@ pub fn clear_generated(
     let doomed: Vec<i64> = {
         let mut stmt = tx.prepare(
             "SELECT id FROM content
-              WHERE phase_id = ?1 AND status = 'pending' AND uploaded_at IS NULL
-                AND video_url = '' AND planned_date BETWEEN ?2 AND ?3",
+              WHERE phase_id = ?1 AND generated = 1 AND status = 'pending'
+                AND uploaded_at IS NULL AND video_url = '' AND archived = 0
+                AND planned_date BETWEEN ?2 AND ?3",
         )?;
         let rows = stmt
             .query_map(params![phase_id, from, to], |r| r.get(0))?

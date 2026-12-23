@@ -161,7 +161,8 @@ export const api = {
     invoke<Channel>("create_channel", { name, description, color }),
   updateChannel: (id: string, name: string, description: string, color: string) =>
     invoke<Channel>("update_channel", { id, name, description, color }),
-  deleteChannel: (id: string) => invoke<void>("delete_channel", { id }),
+  deleteChannel: (id: string, password?: string) =>
+    invoke<void>("delete_channel", { id, password: password ?? null }),
   openChannel: (id: string) => invoke<Channel>("open_channel", { id }),
   closeChannel: () => invoke<void>("close_channel"),
 

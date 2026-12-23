@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Lock } from "lucide-react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
-import { Sidebar, Toasts } from "./components/AppShell";
+import { Sidebar, Toasts, useSwitchChannel } from "./components/AppShell";
 import { Button, Input } from "./components/ui";
 import { api, errorMessage } from "./lib/api";
 import { useApp } from "./lib/app-context";
@@ -18,6 +18,7 @@ function LockScreen() {
   const { unlock, notify } = useApp();
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const switchChannel = useSwitchChannel();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -63,6 +64,14 @@ function LockScreen() {
         <Button type="submit" variant="primary" disabled={busy} className="mt-3 w-full justify-center">
           Unlock
         </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={switchChannel}
+          className="mt-1.5 w-full justify-center"
+        >
+          Switch channel
+        </Button>
       </form>
     </div>
   );
@@ -79,7 +88,7 @@ function ToLibraryTab({ tab }: { tab: string }) {
 }
 
 export default function App() {
-  const { locked } = useApp();
+  const { ready, locked } = useApp();
   const navigate = useNavigate();
 
   /**
@@ -111,6 +120,11 @@ export default function App() {
         <Toasts />
       </>
     );
+  }
+
+  // Until the settings say whether there is a password, show nothing.
+  if (!ready) {
+    return <div className="h-full bg-bg" />;
   }
 
   if (locked) {

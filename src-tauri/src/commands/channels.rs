@@ -1,7 +1,8 @@
 use tauri::State;
 
-use crate::channels::{new_id, peek, Channel, ChannelCard, Channels};
+use crate::channels::{new_id, peek, stored_password, Channel, ChannelCard, Channels};
 use crate::db::Db;
+use crate::commands::settings::password_matches;
 use crate::error::{AppError, Result};
 use crate::util::now_iso;
 
@@ -14,9 +15,12 @@ pub fn list_channels(channels: State<Channels>) -> Result<Vec<ChannelCard>> {
         .channels
         .into_iter()
         .map(|c| {
-            let (content_count, phase_count, size_bytes) = peek(&channels.db_path(&c.id));
+            let path = channels.db_path(&c.id);
+            let (content_count, phase_count, size_bytes) = peek(&path);
             ChannelCard {
                 last_opened: last.as_deref() == Some(c.id.as_str()),
+                // Unreadable counts as locked: better one question too many.
+                locked: !matches!(stored_password(&path), Ok(None)),
                 channel: c,
                 content_count,
                 phase_count,
@@ -100,12 +104,32 @@ pub fn update_channel(
     Ok(updated)
 }
 
-/// Delete a channel and everything in it — database, backups, the lot.
+/// Delete a channel and everything in it - database, backups, the lot. A
+/// channel with a password only goes when that password is given.
 #[tauri::command]
-pub fn delete_channel(db: State<Db>, channels: State<Channels>, id: String) -> Result<()> {
+pub fn delete_channel(
+    db: State<Db>,
+    channels: State<Channels>,
+    id: String,
+    password: Option<String>,
+) -> Result<()> {
+    delete_channel_inner(&db, &channels, &id, password.as_deref())
+}
+
+pub fn delete_channel_inner(
+    db: &Db,
+    channels: &Channels,
+    id: &str,
+    password: Option<&str>,
+) -> Result<()> {
     let mut registry = channels.read()?;
     if !registry.channels.iter().any(|c| c.id == id) {
         return Err(AppError::not_found(format!("channel {id}")));
+    }
+    if let Some(stored) = stored_password(&channels.db_path(id))? {
+        if !password.is_some_and(|p| password_matches(&stored, p)) {
+            return Err(AppError::invalid("Incorrect password"));
+        }
     }
 
     // Never delete the folder out from under a live connection.
@@ -114,16 +138,16 @@ pub fn delete_channel(db: State<Db>, channels: State<Channels>, id: String) -> R
         .lock()
         .map_err(|_| AppError::invalid("database lock poisoned"))?
         .clone();
-    if live.as_deref() == Some(id.as_str()) {
+    if live.as_deref() == Some(id) {
         db.detach()?;
     }
 
     registry.channels.retain(|c| c.id != id);
-    if registry.last_opened.as_deref() == Some(id.as_str()) {
+    if registry.last_opened.as_deref() == Some(id) {
         registry.last_opened = None;
     }
     channels.write(&registry)?;
-    let _ = std::fs::remove_dir_all(channels.dir_for(&id));
+    let _ = std::fs::remove_dir_all(channels.dir_for(id));
     Ok(())
 }
 

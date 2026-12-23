@@ -340,6 +340,8 @@ export interface ChannelCard extends Channel {
   phaseCount: number;
   sizeBytes: number;
   lastOpened: boolean;
+  /** A password guards this channel. */
+  locked: boolean;
 }
 
 /** Which datasets an export includes. */

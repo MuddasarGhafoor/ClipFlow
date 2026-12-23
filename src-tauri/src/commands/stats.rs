@@ -55,7 +55,8 @@ fn type_progress(conn: &Connection) -> Result<Vec<TypeProgress>> {
     let mut out = Vec::new();
     for ct in ["short", "video"] {
         let planned: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM content WHERE archived = 0 AND content_type = ?1",
+            "SELECT COUNT(*) FROM content WHERE archived = 0 AND content_type = ?1
+               AND status <> 'cancelled'",
             [ct],
             |r| r.get(0),
         )?;
@@ -284,6 +285,11 @@ pub fn report_bundle_inner(
         [],
         |r| r.get(0),
     )?;
+    let total_remaining: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM content WHERE archived = 0 AND status IN ('pending','ready')",
+        [],
+        |r| r.get(0),
+    )?;
     let overdue: i64 = conn.query_row(
         "SELECT COUNT(*) FROM content WHERE archived = 0 AND planned_date < ?1
            AND status IN ('pending','ready')",
@@ -302,7 +308,8 @@ pub fn report_bundle_inner(
         to: to.clone(),
         total_content,
         total_done,
-        total_remaining: (total_content - total_done).max(0),
+        // Cancelled items will never be uploaded, so they are not left to do.
+        total_remaining,
         overdue,
         archived,
         status_counts: status_counts(conn, None)?,

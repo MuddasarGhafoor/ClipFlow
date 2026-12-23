@@ -1,6 +1,7 @@
 import jsPDF from "jspdf";
 import autoTable, { type RowInput } from "jspdf-autotable";
 
+import { cleanText, drawAnyText } from "./pdf-text";
 import type {
   Channel,
   Content,
@@ -36,44 +37,10 @@ export interface PdfPayload {
   detailed?: boolean;
 }
 
-/**
- * jsPDF's built-in fonts are WinAnsi-encoded. A character outside that set —
- * an arrow, a curly quote pasted from somewhere — does not just drop out, it
- * garbles the whole run it sits in. Everything drawn goes through here first.
- */
-const SUBSTITUTES: Record<string, string> = {
-  "→": "to",
-  "⇒": "to",
-  "‘": "'",
-  "’": "'",
-  "‚": "'",
-  "“": '"',
-  "”": '"',
-  "„": '"',
-  "–": "-",
-  "—": "-",
-  "…": "...",
-  " ": " ",
-};
-
-function ascii(value: string): string {
-  let out = "";
-  for (const ch of value) {
-    const code = ch.codePointAt(0) ?? 0;
-    // A newline, or anything Latin-1 can carry, goes through untouched.
-    if (code === 10 || (code >= 32 && code <= 255)) {
-      out += ch;
-    } else {
-      out += SUBSTITUTES[ch] ?? "";
-    }
-  }
-  return out;
-}
-
 /** Sanitise a whole table at once, cells and headers alike. */
-function asciiRows(rows: RowInput[]): RowInput[] {
+function cleanRows(rows: RowInput[]): RowInput[] {
   return rows.map((row) =>
-    Array.isArray(row) ? row.map((cell) => ascii(String(cell ?? ""))) : row,
+    Array.isArray(row) ? row.map((cell) => cleanText(String(cell ?? ""))) : row,
   );
 }
 
@@ -140,8 +107,8 @@ function table(
   columnStyles?: Record<number, { cellWidth: number }>,
 ) {
   autoTable(doc, {
-    head: [head.map(ascii)],
-    body: asciiRows(body),
+    head: [head.map(cleanText)],
+    body: cleanRows(body),
     startY,
     columnStyles,
     margin: { left: 40, right: 40 },
@@ -185,14 +152,14 @@ function fitColumns(
   const pad = 9;
   // A column may never shrink below its own heading, or the heading wraps and
   // the table reads as "Descriptio / n".
-  const floors = head.map((h) => doc.getTextWidth(ascii(h)) + pad);
+  const floors = head.map((h) => doc.getTextWidth(cleanText(h)) + pad);
   const natural = [...floors];
 
   doc.setFont("helvetica", "normal");
   for (const row of rows) {
     if (!Array.isArray(row)) continue;
     row.forEach((cell, i) => {
-      const value = ascii(String(cell ?? ""));
+      const value = cleanText(String(cell ?? ""));
       // A wrapped cell only ever needs its longest line, not the whole string.
       const longest = value
         .split(NEWLINE)
@@ -352,10 +319,10 @@ function contentCards(doc: Doc, items: Content[], startY: number) {
     doc.setFontSize(8);
     const metaLines: string[] = doc.splitTextToSize(meta, inner);
     const descLines = item.description.trim()
-      ? doc.splitTextToSize(item.description.trim(), inner)
+      ? doc.splitTextToSize(item.description.trim(), inner, { fontSize: 8.5 })
       : [];
     const noteLines = item.notes.trim()
-      ? doc.splitTextToSize(item.notes.trim(), inner)
+      ? doc.splitTextToSize(item.notes.trim(), inner, { fontSize: 8.5 })
       : [];
     const tagLines = tags.length
       ? doc.splitTextToSize(`Tags: ${tags.join(", ")}`, inner)
@@ -438,16 +405,7 @@ export function buildPdf(payload: PdfPayload): Uint8Array {
     orientation: payload.detailed ? "portrait" : "landscape",
   }) as Doc;
 
-  // Wrap text() once rather than sanitising at two dozen call sites: nothing
-  // can then reach the page without passing the encoding check.
-  const draw = doc.text.bind(doc);
-  doc.text = ((text: string | string[], x: number, y: number, options?: unknown) =>
-    draw(
-      Array.isArray(text) ? text.map(ascii) : ascii(String(text)),
-      x,
-      y,
-      options as never,
-    )) as typeof doc.text;
+  drawAnyText(doc);
 
   let y = header(doc, payload);
 

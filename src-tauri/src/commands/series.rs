@@ -324,31 +324,68 @@ pub fn add_used_title_idea(
     body: String,
     content_id: Option<i64>,
 ) -> Result<()> {
+    let conn = with_conn!(db);
+    add_used_title_idea_inner(&conn, series_id, &body, content_id)
+}
+
+pub fn add_used_title_idea_inner(
+    conn: &Connection,
+    series_id: i64,
+    body: &str,
+    content_id: Option<i64>,
+) -> Result<()> {
     let text = body.trim();
     if text.is_empty() {
         return Ok(());
     }
-    let conn = with_conn!(db);
-    let existing: Option<i64> = conn
+    let existing: Option<(i64, Option<i64>)> = conn
         .query_row(
-            "SELECT id FROM title_ideas
+            "SELECT id, used_by_content_id FROM title_ideas
               WHERE series_id = ?1 AND body = ?2 COLLATE NOCASE",
             params![series_id, text],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
 
     let id = match existing {
-        Some(id) => id,
+        // Whoever took it first keeps it, or deleting this item would free a
+        // title that is still in use.
+        Some((_, Some(_))) => return Ok(()),
+        Some((id, None)) => id,
         None => {
-            let added = add_title_ideas_inner(&conn, Some(series_id), &[text.to_string()])?;
+            let added = add_title_ideas_inner(conn, Some(series_id), &[text.to_string()])?;
             if added == 0 {
                 return Ok(());
             }
-            conn.last_insert_rowid()
+            let id = conn.last_insert_rowid();
+            conn.execute("UPDATE title_ideas SET typed = 1 WHERE id = ?1", [id])?;
+            id
         }
     };
-    set_idea_used(&conn, id, content_id)
+    set_idea_used(conn, id, content_id)
+}
+
+/// After an edit: titles this item holds but no longer carries. Ones from the
+/// bank go back to it, ones that were only ever typed here disappear.
+pub fn release_outdated_ideas(
+    conn: &Connection,
+    content_id: i64,
+    series_id: Option<i64>,
+    title: &str,
+    claimed: Option<i64>,
+) -> Result<()> {
+    let stale = "used_by_content_id = ?1 AND id IS NOT ?2
+                 AND (?2 IS NOT NULL OR series_id IS NOT ?3 OR body <> ?4 COLLATE NOCASE)";
+    let args = params![content_id, claimed, series_id, title.trim()];
+    conn.execute(
+        &format!("DELETE FROM title_ideas WHERE typed = 1 AND {stale}"),
+        args,
+    )?;
+    conn.execute(
+        &format!("UPDATE title_ideas SET used_at = NULL, used_by_content_id = NULL WHERE {stale}"),
+        args,
+    )?;
+    Ok(())
 }
 
 /// Reword one idea in place. Its used/unused state is untouched.

@@ -31,6 +31,8 @@ interface AppContextValue {
   notify: (message: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: number) => void;
   copy: (value: string, label?: string) => Promise<void>;
+  /** The open channel's settings are in, so its lock is known. */
+  ready: boolean;
   locked: boolean;
   lock: () => void;
   unlock: () => void;
@@ -52,19 +54,44 @@ const DEFAULT_SETTINGS: Settings = {
 export function AppProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [locked, setLocked] = useState(false);
+  /** The channel whose password has been given, or that never needed one. */
+  const [unlockedFor, setUnlockedFor] = useState<string | null>(null);
   const toastId = useRef(0);
 
+  const { data: channel } = useQuery({
+    queryKey: ["channel", "current"],
+    queryFn: api.currentChannel,
+    staleTime: Infinity,
+  });
+  const channelId = channel?.id ?? null;
+
+  // Every channel has its own settings, so they are cached per channel too.
   const settingsQuery = useQuery({
-    queryKey: ["settings"],
+    queryKey: ["settings", channelId],
     queryFn: api.getSettings,
     staleTime: 60_000,
+    enabled: channelId !== null,
   });
 
+  // The channel picker has no settings of its own: it keeps the look of the
+  // channel you just left.
+  const lastSettings = useRef<Settings>({});
+  if (settingsQuery.data) lastSettings.current = settingsQuery.data;
   const settings = useMemo(
-    () => ({ ...DEFAULT_SETTINGS, ...(settingsQuery.data ?? {}) }),
+    () => ({ ...DEFAULT_SETTINGS, ...(settingsQuery.data ?? lastSettings.current) }),
     [settingsQuery.data],
   );
+
+  const ready = settingsQuery.data !== undefined || settingsQuery.isError;
+  const hasPassword = settingsQuery.data?.password_set === "true";
+  const locked = hasPassword && unlockedFor !== channelId;
+
+  // A channel opened without a password stays open when one is set from
+  // inside. Leaving a channel locks it again.
+  useEffect(() => {
+    if (channelId === null) setUnlockedFor(null);
+    else if (settingsQuery.data && !hasPassword) setUnlockedFor(channelId);
+  }, [channelId, settingsQuery.data, hasPassword]);
 
   const notify = useCallback((message: string, tone: Toast["tone"] = "info") => {
     const id = ++toastId.current;
@@ -83,7 +110,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (key: string, value: string) => {
       try {
         await api.setSetting(key, value);
-        queryClient.setQueryData<Settings>(["settings"], (prev) => ({
+        queryClient.setQueryData<Settings>(["settings", channelId], (prev) => ({
           ...(prev ?? {}),
           [key]: value,
         }));
@@ -91,7 +118,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         notify(errorMessage(err), "error");
       }
     },
-    [queryClient, notify],
+    [queryClient, notify, channelId],
   );
 
   const copy = useCallback(
@@ -143,10 +170,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const minutes = Number(settings.auto_lock_minutes ?? 0);
     if (!minutes || settings.password_set !== "true") return;
-    let timer = window.setTimeout(() => setLocked(true), minutes * 60_000);
+    let timer = window.setTimeout(() => setUnlockedFor(null), minutes * 60_000);
     const reset = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => setLocked(true), minutes * 60_000);
+      timer = window.setTimeout(() => setUnlockedFor(null), minutes * 60_000);
     };
     const events = ["mousemove", "keydown", "mousedown", "wheel"];
     events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
@@ -155,12 +182,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       events.forEach((e) => window.removeEventListener(e, reset));
     };
   }, [settings.auto_lock_minutes, settings.password_set]);
-
-  // Lock immediately at startup when a password exists.
-  useEffect(() => {
-    if (settingsQuery.data && settings.password_set === "true") setLocked(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsQuery.data !== undefined]);
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -172,11 +193,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       notify,
       dismissToast,
       copy,
+      ready,
       locked,
-      lock: () => setLocked(true),
-      unlock: () => setLocked(false),
+      lock: () => setUnlockedFor(null),
+      unlock: () => setUnlockedFor(channelId),
     }),
-    [settings, setSetting, queryClient, toasts, notify, dismissToast, copy, locked],
+    [settings, setSetting, queryClient, toasts, notify, dismissToast, copy, ready, locked, channelId],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

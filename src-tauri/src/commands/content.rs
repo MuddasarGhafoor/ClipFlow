@@ -386,6 +386,13 @@ pub fn insert_content(conn: &Connection, input: &ContentInput) -> Result<i64> {
     Ok(id)
 }
 
+/// Generation made this item. The first edit takes the mark off again, which
+/// is what keeps edited items safe from "Clear generated".
+pub fn mark_generated(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("UPDATE content SET generated = 1 WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn list_content(db: State<Db>, filter: Option<ContentFilter>) -> Result<ContentPage> {
     let conn = with_conn!(db);
@@ -459,7 +466,8 @@ pub fn create_content_batch_inner(
             });
         }
 
-        insert_content(&tx, &input)?;
+        let id = insert_content(&tx, &input)?;
+        mark_generated(&tx, id)?;
         created += 1;
     }
 
@@ -494,6 +502,13 @@ pub fn update_content_inner(conn: &Connection, id: i64, input: &ContentInput) ->
             )));
         }
     }
+    // Shorts and videos count separately, so changing sides takes the next
+    // free number there instead of colliding with whoever holds this one.
+    let content_number = match input.content_number {
+        Some(n) => n,
+        None if content_type != existing.content_type => next_number(conn, &content_type)?,
+        None => existing.content_number,
+    };
 
     macro_rules! opt {
         ($field:expr, $fallback:expr) => {
@@ -531,18 +546,22 @@ pub fn update_content_inner(conn: &Connection, id: i64, input: &ContentInput) ->
         }
     };
 
-    conn.execute(
+    let title = opt!(input.title, existing.title.clone());
+
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
         "UPDATE content SET
             content_number = ?2, content_type = ?3, title = ?4, description = ?5, tags = ?6,
             phase_id = ?7, playlist_id = ?8, status = ?9,
             planned_date = ?10, planned_time = ?11, uploaded_at = ?12, video_url = ?13,
-            notes = ?14, series_id = ?15, series_number = ?16, archived = ?17, updated_at = ?18
+            notes = ?14, series_id = ?15, series_number = ?16, archived = ?17, updated_at = ?18,
+            generated = 0
           WHERE id = ?1",
         params![
             id,
-            input.content_number.unwrap_or(existing.content_number),
+            content_number,
             content_type,
-            opt!(input.title, existing.title.clone()),
+            title,
             opt!(input.description, existing.description.clone()),
             crate::util::join_tags(&split_tags(&tags_raw)),
             match input.phase_id {
@@ -571,7 +590,12 @@ pub fn update_content_inner(conn: &Connection, id: i64, input: &ContentInput) ->
             now_iso()
         ],
     )?;
-    log(conn, "content", Some(id), "update", "");
+    crate::commands::series::release_outdated_ideas(&tx, id, series_id, &title, input.title_idea_id)?;
+    if let Some(idea_id) = input.title_idea_id {
+        crate::commands::series::set_idea_used(&tx, idea_id, Some(id))?;
+    }
+    log(&tx, "content", Some(id), "update", "");
+    tx.commit()?;
     get_content(conn, id)
 }
 
@@ -680,6 +704,7 @@ pub fn bulk_update_content(db: State<Db>, ids: Vec<i64>, patch: BulkPatch) -> Re
         if sets.is_empty() {
             continue;
         }
+        sets.push("generated = 0".into());
         sets.push("updated_at = ?".into());
         args.push(Box::new(now.clone()));
         args.push(Box::new(*id));
